@@ -29,6 +29,19 @@ the generator must reproduce.
 
 ---
 
+## Highlights on Markdown, HTMLZ and PDF
+
+### Prove they reach the archive
+A calibre library also holds articles (HTMLZ), transcripts (Markdown) and PDFs, often
+with no EPUB beside them. `ingest-calibre` reads annotations on any format, but this has
+only been seen working on EPUB, AZW3 and MOBI. Make a small synthetic file in each of
+the other three, highlight a passage in calibre's viewer, check that calibre stores it
+and that it is archived with an ID that resolves, and commit the dumps as fixtures.
+Highlights that another reader saves inside a PDF never reach calibre's database; decide
+whether those matter.
+
+---
+
 ## Later: two-way edits
 
 ### Fields edited on both sides
