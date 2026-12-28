@@ -1,6 +1,6 @@
 ---
-source_sha: 9039640
-marshalled_at: 2026-10-24T02:34:27Z
+source_sha: 71d30e3
+marshalled_at: 2026-12-28T07:06:12Z
 ---
 
 
@@ -18,7 +18,7 @@ Rules:
 
 - **Commit headline**: standard best practice — imperative mood, short, grep-friendly.
   Nothing changes here.
-- **Commit body**: spec narrative — job-to-be-done, what was ruled out, what prior
+- **Commit body**: spec narrative — job-to-be-done, any real alternative ruled out, what prior
   decisions this supersedes or relates to (by hash). Cross-references are permanently
   resolvable via `git show <hash>`.
 - **Lineage.** When a commit reverses or narrows a decision an earlier commit made on
@@ -38,6 +38,14 @@ Rules:
 - It is **not strict** double-entry: not all work is queued first. A commit with no
   backlog change is asserting the work was an in-the-moment idea, not a planned one.
   That is legitimate — never back-fill an entry just to delete it in the same commit.
+- **`BACKLOG.md` is also the project's inbox.** Reading another project is fine, but don't
+  change its code or files unless the user asked for that. If you find something there that
+  needs doing, or need something from it, add an item to its `BACKLOG.md` and tell the user you
+  did. Say which project the note comes from and what is needed, not how to build it. Leave it
+  uncommitted, for that project's own session to pick up. If it has no `BACKLOG.md`, tell the
+  user instead. Keep private details out of a public project's backlog.
+- **Receiving a note.** An uncommitted backlog item you didn't write is probably a note from
+  another project. Keep it, mention it to the user, and don't slip it into an unrelated commit.
 - **`README.md`** holds the overarching *why* — the vision and principles that do not
   change as features land. Not a feature list.
 - At session start, negotiate context from the commit history before writing code.

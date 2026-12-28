@@ -1,6 +1,6 @@
 ---
-source_sha: 9039640
-marshalled_at: 2026-10-24T02:34:27Z
+source_sha: 71d30e3
+marshalled_at: 2026-12-28T07:06:12Z
 ---
 
 # AI Agent Instructions
@@ -12,6 +12,11 @@ marshalled_at: 2026-10-24T02:34:27Z
 At the start of every session, before writing any code or making any plan:
 
 1. Read all files in `constitutions/` — rules that govern how to work on this project.
-2. Read all files in `skills/` — skills available in this project.
+2. Read `README.md`, if there is one — the starting point for everything else.
 
-Then proceed with the task.
+Then go down only as far as the task needs: a README points to the next level, a listing
+shows what is there, `--help` explains a command. Open what the task calls for, not whole
+folders.
+
+`skills/` holds procedures. Do not read them up front; list the names, and read one when a
+constitution or the task calls for it.

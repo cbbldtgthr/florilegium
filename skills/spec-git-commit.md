@@ -1,6 +1,6 @@
 ---
-source_sha: 9039640
-marshalled_at: 2026-10-24T02:34:27Z
+source_sha: 71d30e3
+marshalled_at: 2026-12-28T07:06:12Z
 ---
 
 
@@ -52,7 +52,8 @@ After work is complete, before any `git commit`:
 Ask all five at once. Brief answers are acceptable; the goal is accuracy, not prose.
 
 1. What is the **job-to-be-done** — the need this serves, not the mechanism?
-2. What alternatives or approaches were **ruled out**, and why?
+2. Was a real alternative **ruled out**, and why? Usually there is none; do not suggest one
+   to fill the gap.
 3. What **prior decisions** does this build on, supersede, or intentionally depart from?
 4. What **constraints** shaped the approach (technical, time, compatibility, resourcing)?
 5. What **open questions or follow-ons** remain — known debts or deliberate deferrals?
@@ -65,7 +66,7 @@ Ask all five at once. Brief answers are acceptable; the goal is accuracy, not pr
 <Why this change exists: 1-3 sentences, readable with no session context and no
 other commits loaded. This is what a future blame on the changed lines must surface.>
 
-Ruled out: <alternative> - <one-clause reason>.   [only real alternatives]
+Ruled out: <alternative> - <one-clause reason>.   [omit by default; see below]
 
 <Lineage: <hash> - <what it established and how this revises it>.   [see below]
 
@@ -111,8 +112,10 @@ show. Cut, every time:
   stories.
 - **Restatement.** A sentence that paraphrases a constitution, skill, or existing doc
   adds nothing - the reader can open it.
-- **Default non-choices.** "Ruled out" is for a path that was genuinely on the table and
-  lost for a specific reason. Not the defaults every practitioner skips without
+- **Default non-choices.** Most commits have no "Ruled out" line. It is for a path that was
+  genuinely on the table, lost for a specific reason, and that someone might otherwise try
+  again. If you have to search for one, there is none. Not a small detail settled along the
+  way, and not the defaults every practitioner skips without
   deliberating - no workspace for a single crate, no dependency you never reached for.
 
 Test each sentence: if it is equally true of another commit, or copied from something
