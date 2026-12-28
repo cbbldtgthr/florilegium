@@ -72,10 +72,15 @@ list:
 find *query:
     ./just_scripts/find.sh "$@"
 
-# Count highlights per day and per book; add `--json` for the versioned shape other tools read
+# Count highlights per day and per book; add `--since DAY`, `--until DAY`, `--no-days` or `--json` for the versioned shape other tools read
 [positional-arguments]
 stats *args:
     cargo run --quiet -- stats "$@"
+
+# List the highlights behind the counts; add `--since DAY`, `--until DAY`, `--book BOOK`, `--with-note` or `--json`
+[positional-arguments]
+highlights *args:
+    cargo run --quiet -- highlights "$@"
 
 # Validate the archive; fails if anything is wrong
 check:

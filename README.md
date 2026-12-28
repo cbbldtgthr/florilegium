@@ -162,11 +162,11 @@ note. With `--json` it prints one object in a stable, versioned shape for charts
 and other tools. It names your books but never includes a highlight or a note:
 
 ```json
-{"version":1,"timezone":"Africa/Johannesburg","highlights":4,"with_note":1,"undated":1,
+{"version":1,"timezone":"Africa/Johannesburg","since":null,"until":null,"highlights":4,"with_note":1,"undated":1,
  "orphan_notes":1,"newest":"2026-01-06T07:00:00.000Z","newest_day":"2026-01-06",
  "days":[{"day":"2026-01-04","highlights":2,"with_note":1},
          {"day":"2026-01-06","highlights":1,"with_note":0}],
- "books":[{"title":"The Orchard Ledger","authors":["Mara Penn"],"calibre_uuid":"…",
+ "books":[{"file":"the-orchard-ledger-mara-penn--1a2b3c4d.json","title":"The Orchard Ledger","authors":["Mara Penn"],"calibre_uuid":"…",
            "highlights":3,"with_note":1,"undated":1,"orphan_notes":1,
            "newest":"2026-01-04T21:50:00.000Z","newest_day":"2026-01-04",
            "days":[{"day":"2026-01-04","highlights":2,"with_note":1}]},
@@ -179,6 +179,36 @@ Days are calendar days in the zone set as `timezone` under `[kindle]` in the
 archive's `config.toml`. Set it if you are not in South Africa: the default is
 `Africa/Johannesburg`. A highlight edited later may count on the day of the edit,
 since that is the date its source gives.
+
+### From the counts to the highlights
+
+`--since` and `--until` limit the counts to a range of days, both included, and
+`flor highlights` lists what was counted. Both use the same rules, so a range
+lists exactly as many highlights as it counts. Each step is a small answer that
+says where to look next, which suits scripts and AI agents:
+
+```bash
+flor stats --since 2026-01-01 --until 2026-01-31 --no-days --json   # which books, how many
+flor highlights --since 2026-01-01 --until 2026-01-31 --book "The Orchard Ledger" --json
+flor resolve Q3xk9w2LmT7vPq1aZr5sYb --json                      # one highlight in full
+```
+
+`--book` takes a book's `file` from the counts, its calibre UUID or its whole
+title, and can be repeated; without it every book is listed. `--with-note` keeps
+only highlights that have a note. The JSON groups highlights by book:
+
+```json
+{"version":1,"timezone":"Africa/Johannesburg","since":"2026-01-01","until":"2026-01-31","count":1,
+ "books":[{"file":"the-orchard-ledger-mara-penn--1a2b3c4d.json","title":"The Orchard Ledger",
+           "authors":["Mara Penn"],"calibre_uuid":"…",
+           "highlights":[{"id":"Q3xk9w2LmT7vPq1aZr5sYb","day":"2026-01-04",
+                          "chapter":["Part One","Rings"],
+                          "text":"The orchard keeps two ledgers, one in ink and one in rings",
+                          "note":null}]}]}
+```
+
+A highlight without a date is in no range; it is listed only when neither
+`--since` nor `--until` is given.
 
 ## Principles
 

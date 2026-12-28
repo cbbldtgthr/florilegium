@@ -2,13 +2,15 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
-use clap::{Parser, Subcommand};
+use clap::{Args, Parser, Subcommand};
+use jiff::civil::Date;
 
 use florilegium::calibre::db::Library;
 use florilegium::check::check;
 use florilegium::config::Config;
 use florilegium::derive::books::How;
 use florilegium::derive::{BookOutcome, DeriveReport, derive_calibre};
+use florilegium::highlights::highlights;
 use florilegium::id::{EntryKind, key_v1};
 use florilegium::ingest::{
     BookReport, CalibreIngestReport, IngestReport, ingest_calibre, ingest_clippings,
@@ -17,6 +19,7 @@ use florilegium::kindle::parse::{ParseConfig, RawClipping, parse};
 use florilegium::kindle::replay::{ReplayConfig, replay};
 use florilegium::list::list;
 use florilegium::merge_books::merge_books;
+use florilegium::period::{Period, parse_day};
 use florilegium::push::{PushOptions, PushReport, calibre_debug, push, running_calibre_processes};
 use florilegium::resolve::{Clipping, Lookup, Resolved, Resolver};
 use florilegium::stats::stats;
@@ -26,6 +29,26 @@ use florilegium::stats::stats;
 struct Cli {
     #[command(subcommand)]
     command: Command,
+}
+
+#[derive(Args)]
+struct PeriodArgs {
+    /// First day, YYYY-MM-DD, in the config's [kindle] timezone
+    #[arg(long, value_parser = parse_day)]
+    since: Option<Date>,
+    /// Last day, included, YYYY-MM-DD
+    #[arg(long, value_parser = parse_day)]
+    until: Option<Date>,
+    /// Settings file; defaults to config.toml in the archive, if present
+    #[arg(long)]
+    config: Option<PathBuf>,
+}
+
+impl PeriodArgs {
+    fn period(&self, archive: &Path) -> Result<Period, String> {
+        let config = Config::load(self.config.as_deref(), archive)?;
+        Period::new(&config.parse_config().timezone, self.since, self.until)
+    }
 }
 
 #[derive(Subcommand)]
@@ -153,9 +176,30 @@ enum Command {
         /// Archive directory
         #[arg(long, env = "FLOR_ARCHIVE")]
         archive: PathBuf,
-        /// Settings file; defaults to config.toml in the archive, if present
+        #[command(flatten)]
+        period: PeriodArgs,
+        /// Leave out the daily counts, for a short answer
         #[arg(long)]
-        config: Option<PathBuf>,
+        no_days: bool,
+        /// One JSON object in a stable, versioned shape for other tools
+        #[arg(long)]
+        json: bool,
+    },
+    /// List the highlights `stats` counts, by book: day, ID, chapter, text and
+    /// note
+    Highlights {
+        /// Archive directory
+        #[arg(long, env = "FLOR_ARCHIVE")]
+        archive: PathBuf,
+        #[command(flatten)]
+        period: PeriodArgs,
+        /// Only this book: its `file` as `stats --json` gives it, its calibre
+        /// UUID or its whole title (repeatable)
+        #[arg(long)]
+        book: Vec<String>,
+        /// Only highlights that have a note
+        #[arg(long)]
+        with_note: bool,
         /// One JSON object in a stable, versioned shape for other tools
         #[arg(long)]
         json: bool,
@@ -273,9 +317,17 @@ fn main() -> ExitCode {
         },
         Command::Stats {
             archive,
-            config,
+            period,
+            no_days,
             json,
-        } => run_stats(&archive, config.as_deref(), json),
+        } => run_stats(&archive, &period, no_days, json),
+        Command::Highlights {
+            archive,
+            period,
+            book,
+            with_note,
+            json,
+        } => run_highlights(&archive, &period, &book, with_note, json),
         Command::Check { archive } => run_check(&archive),
         Command::Resolve {
             ids,
@@ -615,10 +667,9 @@ fn run_merge_books(archive: &Path, keep: &str, absorb: &str, dry_run: bool) -> E
     }
 }
 
-fn run_stats(archive: &Path, config: Option<&Path>, json: bool) -> ExitCode {
-    let s = match Config::load(config, archive)
-        .and_then(|c| stats(archive, &c.parse_config().timezone))
-    {
+fn run_stats(archive: &Path, period: &PeriodArgs, no_days: bool, json: bool) -> ExitCode {
+    let s = match period.period(archive).and_then(|p| stats(archive, &p)) {
+        Ok(s) if no_days => s.without_days(),
         Ok(s) => s,
         Err(e) => {
             eprintln!("{e}");
@@ -630,11 +681,13 @@ fn run_stats(archive: &Path, config: Option<&Path>, json: bool) -> ExitCode {
         return ExitCode::SUCCESS;
     }
     let t = &s.total;
-    println!("day         highlights  with note");
-    for d in &t.days {
-        println!("{}  {:>10}  {:>9}", d.day, d.highlights, d.with_note);
+    if let Some(days) = &t.days {
+        println!("day         highlights  with note");
+        for d in days {
+            println!("{}  {:>10}  {:>9}", d.day, d.highlights, d.with_note);
+        }
+        println!();
     }
-    println!();
     println!("highlights  with note  newest      book");
     for b in &s.books {
         let f = &b.figures;
@@ -658,6 +711,46 @@ fn run_stats(archive: &Path, config: Option<&Path>, json: bool) -> ExitCode {
         t.newest_day.as_deref().unwrap_or("none")
     );
     println!("time zone:    {}", s.timezone);
+    ExitCode::SUCCESS
+}
+
+fn run_highlights(
+    archive: &Path,
+    period: &PeriodArgs,
+    books: &[String],
+    with_note: bool,
+    json: bool,
+) -> ExitCode {
+    let found = period
+        .period(archive)
+        .and_then(|p| highlights(archive, &p, books, with_note));
+    let h = match found {
+        Ok(h) => h,
+        Err(e) => {
+            eprintln!("{e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string(&h).expect("highlights serialise")
+        );
+        return ExitCode::SUCCESS;
+    }
+    for b in &h.books {
+        println!("{} ({})", b.book.title, b.highlights.len());
+        for e in &b.highlights {
+            let day = e.day.as_deref().unwrap_or("undated");
+            println!("\n  {day}  {}  {}", e.id, e.chapter.join(" > "));
+            println!("    {}", e.text.as_deref().unwrap_or(""));
+            if let Some(note) = &e.note {
+                println!("    note: {note}");
+            }
+        }
+        println!();
+    }
+    println!("{} highlight(s)", h.count);
     ExitCode::SUCCESS
 }
 
