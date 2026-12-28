@@ -1,6 +1,6 @@
 ---
-source_sha: 71d30e3
-marshalled_at: 2026-12-28T07:06:12Z
+source_sha: efe7ba4
+marshalled_at: 2026-12-28T08:00:42Z
 ---
 
 
@@ -46,6 +46,11 @@ Rules:
   user instead. Keep private details out of a public project's backlog.
 - **Receiving a note.** An uncommitted backlog item you didn't write is probably a note from
   another project. Keep it, mention it to the user, and don't slip it into an unrelated commit.
+- **Build it generic.** A project can't know all its future clients, so a request from one is
+  an example of a need, not the spec. Work out the general need and build an interface any
+  client could use; push back on a request that only fits the one asking. The backlog item is
+  the only place that names the client. Code, docs and the commit that delivers it describe
+  the need instead.
 - **`README.md`** holds the overarching *why* — the vision and principles that do not
   change as features land. Not a feature list.
 - At session start, negotiate context from the commit history before writing code.
