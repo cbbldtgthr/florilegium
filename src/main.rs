@@ -17,10 +17,9 @@ use florilegium::kindle::parse::{ParseConfig, RawClipping, parse};
 use florilegium::kindle::replay::{ReplayConfig, replay};
 use florilegium::list::list;
 use florilegium::merge_books::merge_books;
-use florilegium::push::{
-    PushOptions, PushReport, calibre_debug, push, running_calibre_processes,
-};
+use florilegium::push::{PushOptions, PushReport, calibre_debug, push, running_calibre_processes};
 use florilegium::resolve::{Clipping, Lookup, Resolved, Resolver};
+use florilegium::stats::stats;
 
 #[derive(Parser)]
 #[command(version, about = "A permanent, citable archive of reading highlights")]
@@ -147,6 +146,20 @@ enum Command {
         #[arg(long, env = "FLOR_ARCHIVE")]
         archive: PathBuf,
     },
+    /// Count highlights per day, and how many have a note, in total and
+    /// per book. Days are in the config's [kindle] timezone (default
+    /// Africa/Johannesburg)
+    Stats {
+        /// Archive directory
+        #[arg(long, env = "FLOR_ARCHIVE")]
+        archive: PathBuf,
+        /// Settings file; defaults to config.toml in the archive, if present
+        #[arg(long)]
+        config: Option<PathBuf>,
+        /// One JSON object in a stable, versioned shape for other tools
+        #[arg(long)]
+        json: bool,
+    },
     /// Validate the archive; exits 1 if anything is wrong
     Check {
         /// Archive directory
@@ -258,6 +271,11 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         },
+        Command::Stats {
+            archive,
+            config,
+            json,
+        } => run_stats(&archive, config.as_deref(), json),
         Command::Check { archive } => run_check(&archive),
         Command::Resolve {
             ids,
@@ -595,6 +613,52 @@ fn run_merge_books(archive: &Path, keep: &str, absorb: &str, dry_run: bool) -> E
             ExitCode::FAILURE
         }
     }
+}
+
+fn run_stats(archive: &Path, config: Option<&Path>, json: bool) -> ExitCode {
+    let s = match Config::load(config, archive)
+        .and_then(|c| stats(archive, &c.parse_config().timezone))
+    {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("{e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    if json {
+        println!("{}", serde_json::to_string(&s).expect("stats serialise"));
+        return ExitCode::SUCCESS;
+    }
+    let t = &s.total;
+    println!("day         highlights  with note");
+    for d in &t.days {
+        println!("{}  {:>10}  {:>9}", d.day, d.highlights, d.with_note);
+    }
+    println!();
+    println!("highlights  with note  newest      book");
+    for b in &s.books {
+        let f = &b.figures;
+        println!(
+            "{:>10}  {:>9}  {:<10}  {}",
+            f.highlights,
+            f.with_note,
+            f.newest_day.as_deref().unwrap_or("undated"),
+            b.book.title
+        );
+    }
+    println!();
+    println!(
+        "highlights:   {} ({} with a note)",
+        t.highlights, t.with_note
+    );
+    println!("undated:      {}", t.undated);
+    println!("orphan notes: {}", t.orphan_notes);
+    println!(
+        "newest:       {}",
+        t.newest_day.as_deref().unwrap_or("none")
+    );
+    println!("time zone:    {}", s.timezone);
+    ExitCode::SUCCESS
 }
 
 fn run_check(archive: &Path) -> ExitCode {

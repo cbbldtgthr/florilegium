@@ -42,6 +42,18 @@ whether those matter.
 
 ---
 
+## Reading statistics
+
+### Tell a missed import from a quiet period
+`flor stats` gives the newest highlight's date, but an old one means either that nothing was
+highlighted or that nothing was imported. A program charting the numbers needs to know which.
+The archive does not record when an import last ran, and an import with nothing new changes
+zero bytes on purpose, so recording it there would break that rule. Decide where the answer
+comes from: for example, comparing the archive with the clippings file and calibre's database,
+or a record of the last import kept outside the archive.
+
+---
+
 ## Later: two-way edits
 
 ### Fields edited on both sides

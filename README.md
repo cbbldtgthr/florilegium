@@ -155,6 +155,31 @@ flor resolve Q3xk9w2LmT7vPq1aZr5sYb --json
 non-zero if any ID did not resolve cleanly. How a clipping is displayed, as a
 quote, a link or Markdown, is up to the tool that asked.
 
+## Charting your reading
+
+`flor stats` counts highlights per day and per book, and how many of them have a
+note. With `--json` it prints one object in a stable, versioned shape for charts
+and other tools. It names your books but never includes a highlight or a note:
+
+```json
+{"version":1,"timezone":"Africa/Johannesburg","highlights":4,"with_note":1,"undated":1,
+ "orphan_notes":1,"newest":"2026-01-06T07:00:00.000Z","newest_day":"2026-01-06",
+ "days":[{"day":"2026-01-04","highlights":2,"with_note":1},
+         {"day":"2026-01-06","highlights":1,"with_note":0}],
+ "books":[{"title":"The Orchard Ledger","authors":["Mara Penn"],"calibre_uuid":"…",
+           "highlights":3,"with_note":1,"undated":1,"orphan_notes":1,
+           "newest":"2026-01-04T21:50:00.000Z","newest_day":"2026-01-04",
+           "days":[{"day":"2026-01-04","highlights":2,"with_note":1}]},
+          …]}
+```
+
+Books come most highlighted first, each with the same figures as the whole.
+
+Days are calendar days in the zone set as `timezone` under `[kindle]` in the
+archive's `config.toml`. Set it if you are not in South Africa: the default is
+`Africa/Johannesburg`. A highlight edited later may count on the day of the edit,
+since that is the date its source gives.
+
 ## Principles
 
 - **The archive is the source of truth.** The Kindle file and calibre feed it;
