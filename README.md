@@ -129,6 +129,29 @@ shows up in the diff. Run `just` to list every recipe and
 `flor <command> --help` for each command's options (`cargo install --path .`
 puts `flor` on your PATH).
 
+### If the Kindle's clock was wrong
+
+A Kindle's clock can jump back, for example after a flat battery, and everything
+highlighted until it is set again gets a wrong date. The Kindle only ever adds to
+the end of its file, so `inspect-clippings` and `ingest-clippings` notice dates that
+run backwards. They warn with the dates affected and how far off the clock can have
+been.
+
+The exact error isn't in the file, so you supply it in the archive's `config.toml`:
+
+```toml
+[[kindle.clock_corrections]]
+since = "2021-03-01 04:00:00"   # first and last wrong "Added on" dates,
+until = "2021-03-20"            # as the Kindle wrote them, both included
+shift = "400d 5h"               # added to each; negative if the clock ran ahead
+```
+
+Older copies of the clippings file narrow the shift down: nothing in a copy can have
+been highlighted after the copy was made. The right shift also puts the highlights
+at hours when you normally read. Run `ingest-clippings` again to correct
+entries already in the archive. Only their date changes: IDs and the Kindle's own
+`Added on` text stay as they were.
+
 ## Citing a highlight from anywhere
 
 `just find` opens a fuzzy search over every entry's book, chapter, text and note,

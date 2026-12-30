@@ -7,7 +7,7 @@ use std::path::Path;
 
 use serde::Deserialize;
 
-use crate::kindle::parse::ParseConfig;
+use crate::kindle::parse::{ClockCorrection, ParseConfig};
 use crate::kindle::replay::ReplayConfig;
 
 pub const CONFIG_FILE: &str = "config.toml";
@@ -57,6 +57,30 @@ pub struct KindleConfig {
     pub min_shared_ratio: Option<f64>,
     pub min_shared_chars: Option<usize>,
     pub note_tolerance: Option<u32>,
+    /// Stretches when the Kindle's clock was wrong; see [`ClockCorrection`].
+    #[serde(default)]
+    pub clock_corrections: Vec<ClockCorrectionConfig>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ClockCorrectionText {
+    since: String,
+    until: String,
+    shift: String,
+}
+
+/// A correction checked as the config is read.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(try_from = "ClockCorrectionText")]
+pub struct ClockCorrectionConfig(pub ClockCorrection);
+
+impl TryFrom<ClockCorrectionText> for ClockCorrectionConfig {
+    type Error = String;
+
+    fn try_from(t: ClockCorrectionText) -> Result<Self, String> {
+        ClockCorrection::new(&t.since, &t.until, &t.shift).map(ClockCorrectionConfig)
+    }
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -88,7 +112,18 @@ impl Config {
         };
         let text = std::fs::read_to_string(&path)
             .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-        toml::from_str(&text).map_err(|e| format!("{} is not a valid config: {e}", path.display()))
+        let config: Config = toml::from_str(&text)
+            .map_err(|e| format!("{} is not a valid config: {e}", path.display()))?;
+        let corrections = &config.kindle.clock_corrections;
+        for (i, a) in corrections.iter().enumerate() {
+            if corrections[..i].iter().any(|b| a.0.overlaps(&b.0)) {
+                return Err(format!(
+                    "{} is not a valid config: two clock_corrections cover the same dates",
+                    path.display()
+                ));
+            }
+        }
+        Ok(config)
     }
 
     pub fn parse_config(&self) -> ParseConfig {
@@ -97,6 +132,7 @@ impl Config {
         set(&mut c.timezone, &k.timezone);
         set(&mut c.date_formats, &k.date_formats);
         set(&mut c.stub_markers, &k.stub_markers);
+        c.clock_corrections = k.clock_corrections.iter().map(|c| c.0.clone()).collect();
         if let Some(words) = &k.date_words {
             c.date_words = words.iter().map(|(a, b)| (a.clone(), b.clone())).collect();
         }

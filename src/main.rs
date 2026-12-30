@@ -15,8 +15,8 @@ use florilegium::id::{EntryKind, key_v1};
 use florilegium::ingest::{
     BookReport, CalibreIngestReport, IngestReport, ingest_calibre, ingest_clippings,
 };
-use florilegium::kindle::parse::{ParseConfig, RawClipping, parse};
-use florilegium::kindle::replay::{ReplayConfig, replay};
+use florilegium::kindle::parse::{RawClipping, parse};
+use florilegium::kindle::replay::replay;
 use florilegium::list::list;
 use florilegium::merge_books::merge_books;
 use florilegium::period::{Period, parse_day};
@@ -61,6 +61,12 @@ enum Command {
         /// List the entries of books whose title line contains this text
         #[arg(long)]
         book: Option<String>,
+        /// Archive directory, for the settings in its config.toml
+        #[arg(long, env = "FLOR_ARCHIVE")]
+        archive: Option<PathBuf>,
+        /// Settings file; defaults to config.toml in the archive, if present
+        #[arg(long)]
+        config: Option<PathBuf>,
     },
     /// Replay a My Clippings.txt and merge it into the archive by identity
     IngestClippings {
@@ -239,9 +245,17 @@ fn main() -> ExitCode {
     ))
     .command
     {
-        Command::InspectClippings { clippings, book } => {
-            inspect_clippings(&clippings, book.as_deref())
-        }
+        Command::InspectClippings {
+            clippings,
+            book,
+            archive,
+            config,
+        } => inspect_clippings(
+            &clippings,
+            book.as_deref(),
+            archive.as_deref(),
+            config.as_deref(),
+        ),
         Command::IngestClippings {
             clippings,
             archive,
@@ -928,7 +942,24 @@ fn print_ingest(r: &IngestReport, dry_run: bool) {
     );
 }
 
-fn inspect_clippings(path: &PathBuf, book: Option<&str>) -> ExitCode {
+fn inspect_clippings(
+    path: &Path,
+    book: Option<&str>,
+    archive: Option<&Path>,
+    config: Option<&Path>,
+) -> ExitCode {
+    // Without an archive only an explicit settings file applies.
+    let loaded = match (config, archive) {
+        (None, None) => Ok(Config::default()),
+        _ => Config::load(config, archive.unwrap_or(Path::new(""))),
+    };
+    let config = match loaded {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("{e}");
+            return ExitCode::FAILURE;
+        }
+    };
     let input = match std::fs::read_to_string(path) {
         Ok(s) => s,
         Err(e) => {
@@ -936,7 +967,7 @@ fn inspect_clippings(path: &PathBuf, book: Option<&str>) -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let parsed = match parse(&input, &ParseConfig::default()) {
+    let parsed = match parse(&input, &config.parse_config()) {
         Ok(p) => p,
         Err(e) => {
             eprintln!("{e}");
@@ -964,7 +995,7 @@ fn inspect_clippings(path: &PathBuf, book: Option<&str>) -> ExitCode {
     for c in &parsed.clippings {
         raw.entry(key_v1(&c.title_line)).or_default().push(c);
     }
-    let books = replay(&parsed.clippings, &ReplayConfig::default());
+    let books = replay(&parsed.clippings, &config.replay_config());
 
     let highlights = parsed.clippings.len() - notes;
     let entries = books

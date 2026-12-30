@@ -20,8 +20,10 @@ fn counts_every_block() {
     assert_eq!(p.clippings.len(), 12);
     assert_eq!(p.bookmarks, 1);
     assert_eq!(p.stubs, 1);
-    // unparseable header, empty highlight, and the bad date (which still keeps its clipping)
-    assert_eq!(p.warnings.len(), 3, "{:#?}", p.warnings);
+    // unparseable header, empty highlight, and the bad date (which still keeps its clipping);
+    // the fixture's dates are out of order too, which has its own tests
+    let warnings = p.warnings.iter().filter(|w| !w.message.contains("clock"));
+    assert_eq!(warnings.count(), 3, "{:#?}", p.warnings);
 }
 
 #[test]

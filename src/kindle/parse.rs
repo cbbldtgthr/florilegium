@@ -3,9 +3,9 @@
 //! Nothing is skipped silently: every block becomes a clipping, a counted
 //! drop (bookmark, clipping-limit stub), or a warning with its line number.
 
-use jiff::Timestamp;
-use jiff::civil::DateTime;
+use jiff::civil::{DateTime, Time};
 use jiff::tz::TimeZone;
+use jiff::{SignedDuration, Span, Timestamp};
 
 use crate::id::{EntryKind, Position};
 
@@ -29,6 +29,56 @@ pub struct ParseConfig {
     pub date_words: Vec<(String, String)>,
     /// IANA zone the Kindle's clock was set to; its dates carry no zone.
     pub timezone: String,
+    /// Stretches when the Kindle's clock was wrong, not overlapping.
+    pub clock_corrections: Vec<ClockCorrection>,
+}
+
+/// Dates the Kindle gave while its clock was wrong, and how far to move them.
+/// Only `created` moves: `raw_added_on`, and so the ID, stays as written.
+#[derive(Debug, Clone)]
+pub struct ClockCorrection {
+    /// First and last wrong `Added on` date, both included.
+    pub since: DateTime,
+    pub until: DateTime,
+    /// Added to the wrong date; negative for a clock that ran ahead.
+    pub shift: Span,
+}
+
+impl ClockCorrection {
+    /// `since` and `until` are a day or a day and time; a bare `until` day is
+    /// included whole. `shift` is a length of time such as `400d 5h`.
+    pub fn new(since: &str, until: &str, shift: &str) -> Result<ClockCorrection, String> {
+        let read = |s: &str| -> Result<DateTime, String> {
+            s.parse()
+                .map_err(|_| format!("{s:?} is not a date like 2026-01-31 or 2026-01-31 18:05:00"))
+        };
+        let whole_day = until.parse::<jiff::civil::Date>().is_ok() && !until.contains(':');
+        let mut last = read(until)?;
+        if whole_day {
+            last = last.date().to_datetime(Time::MAX);
+        }
+        let c = ClockCorrection {
+            since: read(since)?,
+            until: last,
+            shift: shift
+                .parse()
+                .map_err(|_| format!("{shift:?} is not a length of time like \"400d 5h\""))?,
+        };
+        if c.since > c.until {
+            return Err(format!(
+                "the stretch starts on {since}, after it ends on {until}"
+            ));
+        }
+        Ok(c)
+    }
+
+    fn covers(&self, raw: DateTime) -> bool {
+        self.since <= raw && raw <= self.until
+    }
+
+    pub fn overlaps(&self, other: &ClockCorrection) -> bool {
+        self.since <= other.until && other.since <= self.until
+    }
 }
 
 impl Default for ParseConfig {
@@ -49,6 +99,7 @@ impl Default for ParseConfig {
             date_formats: vec!["%A, %d %B %Y %H:%M:%S".into()],
             date_words: Vec::new(),
             timezone: "Africa/Johannesburg".into(),
+            clock_corrections: Vec::new(),
         }
     }
 }
@@ -71,7 +122,8 @@ pub struct RawClipping {
     pub page: Option<(u32, u32)>,
     /// The `Added on` value, verbatim.
     pub raw_added_on: String,
-    /// `raw_added_on` read in the Kindle's zone; `None` if no format matched.
+    /// `raw_added_on` read in the Kindle's zone, after any clock correction;
+    /// `None` if no format matched.
     pub created: Option<Timestamp>,
     /// Highlighted text, or the note body for a note.
     pub text: String,
@@ -113,7 +165,83 @@ pub fn parse(input: &str, config: &ParseConfig) -> Result<Parsed, String> {
     for block in blocks(input, &config.separator) {
         parse_block(&block, config, &tz, &mut out);
     }
+    warn_of_wrong_clock(&mut out, &tz);
     Ok(out)
+}
+
+/// How far a date may fall behind the ones above it before the clock is
+/// suspected; changing the Kindle's time zone moves it by less.
+const CLOCK_TOLERANCE: SignedDuration = SignedDuration::from_hours(26);
+
+/// The Kindle only appends, so dates that fall well behind the latest one
+/// above them mean its clock was wrong. Each such stretch gets one warning; it
+/// lasts until the dates catch up, or fall back again.
+fn warn_of_wrong_clock(out: &mut Parsed, tz: &TimeZone) {
+    let dated: Vec<(&RawClipping, Timestamp)> = out
+        .clippings
+        .iter()
+        .filter_map(|c| Some((c, c.created?)))
+        .collect();
+    let mut warnings = Vec::new();
+    let mut latest: Option<Timestamp> = None;
+    let mut i = 0;
+    while i < dated.len() {
+        let (first, start) = dated[i];
+        let before = match latest {
+            Some(l) if l.duration_since(start) > CLOCK_TOLERANCE => l,
+            _ => {
+                latest = latest.max(Some(start));
+                i += 1;
+                continue;
+            }
+        };
+        let mut end = start;
+        let mut next = i + 1;
+        while next < dated.len()
+            && before > dated[next].1
+            && end.duration_since(dated[next].1) <= CLOCK_TOLERANCE
+        {
+            end = end.max(dated[next].1);
+            next += 1;
+        }
+        let day = |t: Timestamp| tz.to_datetime(t).strftime("%Y-%m-%d %H:%M").to_string();
+        let least = before.duration_since(start);
+        // Later entries bound the error only if they are not behind as well.
+        let after = dated.get(next).map(|d| d.1).filter(|t| *t >= before);
+        let follows = after.map_or(String::new(), |t| {
+            format!(" and before one dated {}", day(t))
+        });
+        // No single error fits a stretch longer than the gap it sits in.
+        let most = after
+            .map(|t| t.duration_since(end))
+            .filter(|most| *most >= least);
+        let size = match most {
+            Some(most) => format!(
+                "between {} and {} slow",
+                days_and_hours(least),
+                days_and_hours(most)
+            ),
+            None => format!("at least {} slow", days_and_hours(least)),
+        };
+        warnings.push(Warning {
+            line: first.line,
+            message: format!(
+                "the Kindle's clock looks wrong: {} clipping(s) from here to line {}, dated {} to {}, come after one dated {}{follows}. If these are the wrong ones, the clock was {size}; if not, the ones above are dated too late. Correct them with [[kindle.clock_corrections]] in config.toml",
+                next - i,
+                dated[next - 1].0.line,
+                day(start),
+                day(end),
+                day(before),
+            ),
+            raw: first.raw_added_on.clone(),
+        });
+        i = next;
+    }
+    out.warnings.extend(warnings);
+}
+
+fn days_and_hours(d: SignedDuration) -> String {
+    format!("{}d {}h", d.as_hours() / 24, d.as_hours() % 24)
 }
 
 struct Block<'a> {
@@ -277,7 +405,10 @@ fn parse_range(v: &str) -> Option<(u32, u32)> {
 fn parse_date(raw: &str, config: &ParseConfig, tz: &TimeZone) -> Option<Timestamp> {
     let translated = translate_words(raw, &config.date_words);
     config.date_formats.iter().find_map(|fmt| {
-        let dt = DateTime::strptime(fmt, &translated).ok()?;
+        let mut dt = DateTime::strptime(fmt, &translated).ok()?;
+        if let Some(c) = config.clock_corrections.iter().find(|c| c.covers(dt)) {
+            dt = dt.checked_add(c.shift).ok()?;
+        }
         tz.to_ambiguous_zoned(dt)
             .compatible()
             .ok()

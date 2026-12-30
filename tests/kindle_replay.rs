@@ -6,7 +6,12 @@ const FIXTURE: &str = include_str!("fixtures/kindle/replay.txt");
 
 fn clippings() -> Vec<RawClipping> {
     let p = parse(FIXTURE, &ParseConfig::default()).unwrap();
-    assert!(p.warnings.is_empty(), "{:#?}", p.warnings);
+    // The fixture's dates are out of order on purpose.
+    assert!(
+        p.warnings.iter().all(|w| w.message.contains("clock")),
+        "{:#?}",
+        p.warnings
+    );
     p.clippings
 }
 
