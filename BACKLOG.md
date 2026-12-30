@@ -42,6 +42,26 @@ whether those matter.
 
 ---
 
+## Citing highlights in notes
+
+A note cites highlights with a fenced code block, one highlight per line: the ID, then the book's title.
+
+````
+```flor
+Q3xk9w2LmT7vPq1aZr5sYb The Orchard Ledger
+```
+````
+
+Only the ID counts. The title is there so that a person can see what is cited without looking it up. A
+code block, because Obsidian and Hugo can both render one with a small hook, and because IDs can contain
+`_` and `-`, which Markdown may read as formatting elsewhere.
+
+### Add a highlight from inside Obsidian
+A command in the Obsidian plugin that searches all highlights as you type, by book, chapter, text and note,
+and puts the block for the chosen one at the cursor. `flor list` has what it needs to search.
+
+---
+
 ## Reading statistics
 
 ### Tell a missed import from a quiet period

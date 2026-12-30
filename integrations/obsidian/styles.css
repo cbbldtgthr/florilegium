@@ -1,0 +1,27 @@
+.flor-highlight + .flor-highlight {
+  margin-top: 1.5em;
+}
+
+.flor-highlight blockquote,
+.flor-note {
+  white-space: pre-line;
+}
+
+.flor-highlight blockquote {
+  margin: 0;
+}
+
+.flor-note {
+  margin-top: 0.5em;
+}
+
+.flor-source {
+  margin-top: 0.5em;
+  color: var(--text-muted);
+  font-size: var(--font-ui-small);
+}
+
+.flor-problem {
+  margin-bottom: 0.5em;
+  color: var(--text-error);
+}

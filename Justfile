@@ -17,6 +17,10 @@ test:
 test-calibre:
     cargo test --workspace --all-targets -- --ignored
 
+# Test the Obsidian plugin (needs Node, not Obsidian)
+test-obsidian:
+    node --test integrations/obsidian/test.js
+
 # Lint with clippy, treating every warning as an error
 lint:
     cargo clippy --workspace --all-targets -- --deny warnings
@@ -67,7 +71,7 @@ merge-books keep absorb *args:
 list:
     cargo run --quiet -- list
 
-# Fuzzy-find an entry with fzf; prints its ID and copies it to the clipboard
+# Fuzzy-find an entry with fzf; prints and copies a block that cites it, or only its ID with `--id` first
 [positional-arguments]
 find *query:
     ./just_scripts/find.sh "$@"
@@ -81,6 +85,10 @@ stats *args:
 [positional-arguments]
 highlights *args:
     cargo run --quiet -- highlights "$@"
+
+# Install the Obsidian plugin into the vault at the path VAULT, or update it there
+install-obsidian vault:
+    ./just_scripts/install_obsidian.sh "{{vault}}"
 
 # Validate the archive; fails if anything is wrong
 check:

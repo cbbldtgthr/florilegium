@@ -132,8 +132,34 @@ puts `flor` on your PATH).
 ## Citing a highlight from anywhere
 
 `just find` opens a fuzzy search over every entry's book, chapter, text and note,
-shows the full entry as you move, and copies the chosen entry's ID to the
-clipboard. Paste that ID wherever you cite the passage.
+shows the full entry as you move, and copies a block that cites the chosen one to
+the clipboard:
+
+````
+```flor
+Q3xk9w2LmT7vPq1aZr5sYb The Orchard Ledger
+```
+````
+
+Paste it into a Markdown note. A block can cite several highlights, one per line.
+Only the ID counts; the book's title is there so that you can see what is cited.
+`just find --id` copies the ID alone.
+
+### In Obsidian
+
+The plugin in [`integrations/obsidian`](integrations/obsidian) shows the highlights
+in place of the block, each with its note, book and chapter, when reading and in
+Live Preview. It says so when an ID isn't in the archive, or when the title next to
+it is another book's. It runs `flor`, so it works on desktop only.
+
+1. Install `flor` with `cargo install --path .`.
+2. Copy the plugin into your vault with `just install-obsidian /path/to/vault`.
+   Run both steps again to update.
+3. Restart Obsidian and turn on Florilegium under Settings → Community plugins.
+4. In the plugin's settings, enter the full path to your archive folder. Change the
+   path to `flor` if it isn't in `~/.cargo/bin`.
+
+### In other tools
 
 Any tool can turn IDs back into clippings with `resolve`, which takes any number
 of IDs, current or old aliases, and prints one JSON object per line in a stable,
@@ -247,10 +273,11 @@ A highlight without a date is in no range; it is listed only when neither
 
 Everything runs through `just`: `just test` runs the test suite, which needs
 neither calibre nor Python, and `just test-calibre` the tests that drive a real
-calibre install. The tool is written in Rust; the one piece of Python is the
-short script that writes annotations through calibre's own code, run by
-calibre's bundled interpreter. Planned work lives in [BACKLOG.md](BACKLOG.md),
-and the reasons behind past decisions in the commit history.
+calibre install. `just test-obsidian` tests the Obsidian plugin and needs only
+Node. The tool is written in Rust; the one piece of Python is the short script
+that writes annotations through calibre's own code, run by calibre's bundled
+interpreter. Planned work lives in [BACKLOG.md](BACKLOG.md), and the reasons
+behind past decisions in the commit history.
 
 ## Licence
 
