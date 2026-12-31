@@ -25,6 +25,7 @@ use florilegium::period::{Period, parse_day};
 use florilegium::push::{PushOptions, PushReport, calibre_debug, push, running_calibre_processes};
 use florilegium::references::{Kind, references};
 use florilegium::resolve::{Clipping, Lookup, Resolved, Resolver};
+use florilegium::short_title::{self, short_title};
 use florilegium::sources::{Sources, is_source_id};
 use florilegium::stats::stats;
 
@@ -333,6 +334,39 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Show the short title citations use for a source, or change it. The full
+    /// title stays too. Exits 1 if another source goes by that name already
+    ShortTitle {
+        /// The source's ID (its calibre UUID)
+        id: String,
+        /// Call it this from now on
+        #[arg(
+            long,
+            value_name = "TEXT",
+            allow_hyphen_values = true,
+            group = "change"
+        )]
+        set: Option<String>,
+        /// Go back to its full title
+        #[arg(long, group = "change")]
+        remove: bool,
+        /// Archive directory
+        #[arg(long, env = "FLOR_ARCHIVE")]
+        archive: PathBuf,
+        /// calibre library root, only read; defaults to [calibre] library in
+        /// config.toml
+        #[arg(long, env = "FLOR_CALIBRE_LIBRARY")]
+        library: Option<PathBuf>,
+        /// Settings file; defaults to config.toml in the archive, if present
+        #[arg(long)]
+        config: Option<PathBuf>,
+        /// Report what would change without writing anything
+        #[arg(long)]
+        dry_run: bool,
+        /// One JSON object in a stable, versioned shape for other tools
+        #[arg(long)]
+        json: bool,
+    },
     /// Find every place in a folder of Markdown notes that refers to a source
     /// (links to it, and highlights cited from it) or to one highlight
     References {
@@ -500,6 +534,28 @@ fn main() -> ExitCode {
             config,
             json,
         } => run_sources(&ids, &archive, library, config.as_deref(), json),
+        Command::ShortTitle {
+            id,
+            set,
+            remove,
+            archive,
+            library,
+            config,
+            dry_run,
+            json,
+        } => {
+            let change = set
+                .map(short_title::Change::Set)
+                .or(remove.then_some(short_title::Change::Remove));
+            let result = Config::load(config.as_deref(), &archive).and_then(|config| {
+                let library = library.or(config.calibre.library);
+                run_short_title(&id, change, &archive, library.as_deref(), dry_run, json)
+            });
+            result.unwrap_or_else(|e| {
+                eprintln!("{e}");
+                ExitCode::FAILURE
+            })
+        }
         Command::References {
             id,
             notes,
@@ -1229,6 +1285,44 @@ fn run_sources(
     }
 }
 
+fn run_short_title(
+    id: &str,
+    change: Option<short_title::Change>,
+    archive: &Path,
+    library: Option<&Path>,
+    dry_run: bool,
+    json: bool,
+) -> Result<ExitCode, String> {
+    if !is_source_id(id) {
+        return Err(format!("{id:?} is not a source's ID (a calibre UUID)"));
+    }
+    if library.is_none() {
+        eprintln!("warning: no calibre library given; only sources in the archive are known");
+    }
+    let r = short_title(archive, library, id, change.as_ref(), dry_run)?;
+    let title = r.title.as_deref().unwrap_or("");
+    if json {
+        println!("{}", serde_json::to_string(&r).expect("reports serialise"));
+    } else if r.status == "unknown" {
+        eprintln!("{id}: no source has this ID");
+    } else if let Some(other) = &r.conflict {
+        eprintln!("nothing changed: another source goes by that name: {other}");
+    } else {
+        if r.status != "found" {
+            eprintln!("{}{}", r.status, if dry_run { " (dry run)" } else { "" });
+        }
+        match &r.short_title {
+            Some(s) => println!("{s}\n    {title}"),
+            None => println!("{title}\n    no short title"),
+        }
+    }
+    Ok(if matches!(r.status, "conflict" | "unknown") {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    })
+}
+
 fn run_references(
     id: &str,
     notes: &Path,
@@ -1288,6 +1382,9 @@ fn print_resolved(r: &Resolved) {
         format!(" by {}", r.book.authors.join("; "))
     };
     println!("{}{authors}  [{}]", r.book.title, r.file_name);
+    if let Some(short) = &r.book.short_title {
+        println!("cited as {short}");
+    }
     let e = &r.entry;
     let place = e.kindle.as_ref().and_then(|k| {
         k.location

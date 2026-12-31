@@ -19,6 +19,7 @@ pub mod period;
 pub mod push;
 pub mod references;
 pub mod resolve;
+pub mod short_title;
 pub mod source_text;
 pub mod sources;
 pub mod stats;

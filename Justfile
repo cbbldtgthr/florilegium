@@ -114,6 +114,11 @@ note id *args:
 sources *args:
     cargo run --quiet -- sources "$@"
 
+# Show a source's short title for citations, or change it with `--set TEXT` or `--remove`
+[positional-arguments]
+short-title id *args:
+    cargo run --quiet -- short-title "$@"
+
 # Fuzzy-find a source with fzf; prints and copies a Markdown link that cites it
 [positional-arguments]
 find-source *query:

@@ -5,7 +5,7 @@
 #     just_scripts/find_source.sh [QUERY...]
 #
 # The archive is $FLOR_ARCHIVE and the library $FLOR_CALIBRE_LIBRARY (just
-# loads both from .env). Matching runs on title and authors.
+# loads both from .env). Matching runs on titles and authors.
 set -eu
 
 cargo build --quiet --release --bin flor
@@ -13,7 +13,7 @@ bin="$(pwd)/target/release/flor"
 
 line="$("$bin" sources | fzf \
     --delimiter "$(printf '\t')" \
-    --with-nth 2,3 \
+    --with-nth 2,5,3 \
     --query "$*" \
     --prompt 'source> ' \
     --preview "\"$bin\" sources {1}" \

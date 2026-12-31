@@ -10,6 +10,7 @@ use crate::archive::{Archive, EntryType};
 use crate::calibre::WRITABLE_FORMAT;
 use crate::id::key_v1;
 use crate::norm::norm_v1;
+use crate::short_title::name_key;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Issue {
@@ -46,6 +47,29 @@ pub fn check(dir: &Path) -> Vec<Issue> {
     let mut alias: BTreeMap<&str, Vec<(&str, &str)>> = BTreeMap::new();
     let mut calibre_books: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
     let mut title_keys: BTreeMap<String, Vec<&str>> = BTreeMap::new();
+
+    // Which sources a citation could mean, for each short title.
+    for b in &archive.books {
+        let book = &b.data.book;
+        let Some(short) = &book.short_title else {
+            continue;
+        };
+        let other = archive.books.iter().find(|o| {
+            let o = &o.data.book;
+            (o.calibre_uuid != book.calibre_uuid || o.calibre_uuid.is_none())
+                && !std::ptr::eq(o, book)
+                && [&o.title, o.cited_as()]
+                    .iter()
+                    .any(|n| name_key(n) == name_key(short))
+        });
+        if let Some(o) = other {
+            issue(
+                &b.file_name,
+                None,
+                format!("its short title {short:?} also names {}", o.file_name),
+            );
+        }
+    }
 
     for b in &archive.books {
         let file = b.file_name.as_str();

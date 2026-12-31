@@ -179,6 +179,32 @@ With `--json`, the answer has a stable, versioned shape. `status` is `added`, `r
  "note":"An older thought.","previous":"An older thought."}
 ```
 
+### Short titles
+
+A citation carries the book's title, which can be long. Give a source a shorter one and
+every new citation uses it instead:
+
+```bash
+flor short-title 11111111-2222-4333-8444-555555555555 --set "Orchard"
+```
+
+Without `--set` it shows the short title there is, and `--remove` goes back to the full
+one. The archive keeps it, also for a source without highlights, which then gets a file
+of its own with its title and authors. Everything that shows a book still shows its full
+title, and you can search by either.
+
+A name that is another source's title or short title is refused, whatever its capitals.
+With `--json`, `status` is `set`, `removed`, `unchanged`, `found`, `unknown` or `conflict`,
+and `conflict` is then the full title of that other source:
+
+```json
+{"version":1,"queried":"11111111-…","status":"set","id":"11111111-…","title":"The Orchard Ledger: A Year of Trees",
+ "short_title":"Orchard","previous":null,"conflict":null}
+```
+
+Citations you wrote earlier keep working, with whichever title they have. `sources`,
+`resolve`, `stats`, `highlights` and `add` give the short title as `short_title`.
+
 ### Quotes no reader recorded
 
 `flor add` takes quotes you copied by hand, from a file or standard input, one JSON
@@ -206,7 +232,7 @@ flor add quotes.jsonl --json             # one result per quote
 
 ```json
 {"version":1,"line":1,"status":"created","reason":null,"searched":[],"closest":null,"id":"Q3xk9w2LmT7vPq1aZr5sYb",
- "title":"The Orchard Ledger","note":"added","current_note":"So true.","overlaps":[],
+ "title":"The Orchard Ledger","short_title":null,"note":"added","current_note":"So true.","overlaps":[],
  "place":{"match":"exact","reason":null,"format":"EPUB","page":null,"occurrences":null,"chapter":["Part One","Rings"]},
  "error":null}
 ```
@@ -267,7 +293,7 @@ gets a new one.
 
 ```json
 {"version":1,"queried":"11111111-…","status":"found","id":"11111111-…","title":"The Orchard Ledger",
- "authors":["Mara Penn"],"formats":["EPUB"],"highlights":2,
+ "short_title":null,"authors":["Mara Penn"],"formats":["EPUB"],"highlights":2,
  "open":"calibre://show-book/My_Library/7","link":"[The Orchard Ledger](flor:source/11111111-…)"}
 ```
 

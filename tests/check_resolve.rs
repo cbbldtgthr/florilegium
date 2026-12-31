@@ -269,7 +269,7 @@ fn the_public_clipping_shape_is_pinned() {
             "queried": aliases[0],
             "status": "found",
             "id": id,
-            "book": {"title": "The Orchard Ledger", "authors": ["Penn, Mara"], "calibre_uuid": null},
+            "book": {"short_title": null, "title": "The Orchard Ledger", "authors": ["Penn, Mara"], "calibre_uuid": null},
             "chapter": ["Part One", "Rings"],
             "type": "highlight",
             "text": EXTENDED,

@@ -126,6 +126,18 @@ test("a title that isn't the book's is reported next to the quote", async () => 
   assert.equal(drawn[1][0], "blockquote");
 });
 
+test("a book's short title will do too, and the full one is still shown", async () => {
+  const book = { title: "The Orchard Ledger: A Year of Trees", short_title: "Orchard", calibre_uuid: ORCHARD };
+  const { drawn } = await draw("a Orchard\nb The Orchard Ledger: A Year of Trees\nc The Orchard", [
+    found("a", { book }),
+    found("b", { book }),
+    found("c", { book }),
+  ]);
+  assert.equal(drawn.filter(([cls]) => cls === "flor-problem").length, 1);
+  assert.match(drawn.find(([cls]) => cls === "flor-problem")[1], /“The Orchard”/);
+  assert.match(drawn[1][1], /^The Orchard Ledger: A Year of Trees/);
+});
+
 test("when flor can't answer, the block shows why and what it cites", async () => {
   const problem = async (...args) => {
     const { drawn } = await draw(...args);

@@ -129,6 +129,8 @@ pub struct Clipping {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ClippingBook {
     pub title: String,
+    /// What to call it in a citation, if it has a short title.
+    pub short_title: Option<String>,
     pub authors: Vec<String>,
     pub calibre_uuid: Option<String>,
 }
@@ -171,6 +173,7 @@ impl Clipping {
         c.id = Some(r.entry.id.clone());
         c.book = Some(ClippingBook {
             title: r.book.title.clone(),
+            short_title: r.book.short_title.clone(),
             authors: r.book.authors.clone(),
             calibre_uuid: r.book.calibre_uuid.clone(),
         });

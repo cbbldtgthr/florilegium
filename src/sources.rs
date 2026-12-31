@@ -36,6 +36,8 @@ pub struct Source {
     /// calibre's UUID for it.
     pub id: Option<String>,
     pub title: Option<String>,
+    /// What `link` calls it, if it has a short title.
+    pub short_title: Option<String>,
     pub authors: Vec<String>,
     /// The formats calibre holds, e.g. `EPUB`.
     pub formats: Vec<String>,
@@ -57,6 +59,7 @@ pub struct Sources {
 #[derive(Default)]
 struct Archived {
     title: String,
+    short_title: Option<String>,
     authors: Vec<String>,
     highlights: usize,
 }
@@ -75,6 +78,9 @@ impl Sources {
             };
             let a = archived.entry(uuid.to_lowercase()).or_default();
             a.title = b.data.book.title.clone();
+            if a.short_title.is_none() {
+                a.short_title = b.data.book.short_title.clone();
+            }
             a.authors = b.data.book.authors.clone();
             a.highlights += b
                 .data
@@ -113,13 +119,17 @@ impl Sources {
             (None, Some(a)) => (Some(a.title.clone()), a.authors.clone()),
             (None, None) => (None, Vec::new()),
         };
+        let short_title = archived.and_then(|a| a.short_title.clone());
         Source {
             version: SOURCE_VERSION,
             queried: queried.to_string(),
             status: if title.is_some() { "found" } else { "unknown" },
-            link: title.as_ref().map(|t| link(t, &id)),
+            link: title
+                .as_ref()
+                .map(|t| link(short_title.as_ref().unwrap_or(t), &id)),
             id: title.is_some().then_some(id),
             title,
+            short_title,
             authors,
             formats: book.map_or_else(Vec::new, |b| b.formats.keys().cloned().collect()),
             highlights: archived.map_or(0, |a| a.highlights),
@@ -129,14 +139,15 @@ impl Sources {
 }
 
 impl Source {
-    /// One line for searching and picking: ID, title, authors and link,
-    /// separated by tabs.
+    /// One line for searching and picking: ID, title, authors, link and
+    /// short title, separated by tabs.
     pub fn line(&self) -> String {
         [
             self.id.as_deref().unwrap_or(""),
             self.title.as_deref().unwrap_or(""),
             &self.authors.join("; "),
             self.link.as_deref().unwrap_or(""),
+            self.short_title.as_deref().unwrap_or(""),
         ]
         .map(flat)
         .join("\t")

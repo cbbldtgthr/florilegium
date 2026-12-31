@@ -160,6 +160,7 @@ fn archive() -> tempfile::TempDir {
             authors: vec!["Ivo Penn".into()],
             kindle_titles: Vec::new(),
             calibre_uuid: Some(SECOND_COPY.into()),
+            short_title: None,
             other: BTreeMap::new(),
         },
         "calibre:second",
@@ -312,6 +313,12 @@ fn books_without_a_calibre_book_or_epub_are_reported() {
 #[test]
 fn a_book_with_its_own_calibre_file_is_left_for_merge_books() {
     let (lib, arch) = (library(), archive());
+    // Something of its own; a file with nothing in it is simply taken over.
+    let mut a = Archive::load(arch.path()).unwrap();
+    let mut books = a.books.iter_mut().map(|b| &mut b.data.book);
+    let own = books.find(|b| b.calibre_uuid.as_deref() == Some(SECOND_COPY));
+    own.unwrap().kindle_titles = vec!["Second Copy, Reprinted (Penn, Ivo)".into()];
+    a.save(false).unwrap();
     let r = derive(lib.path(), arch.path(), false);
     let second = r.books.iter().find(|b| b.title == "Second Copy").unwrap();
     assert!(matches!(

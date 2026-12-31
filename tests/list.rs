@@ -72,11 +72,11 @@ fn every_live_entry_is_one_searchable_line() {
     let lines = list(dir.path()).unwrap();
     let fields: Vec<Vec<&str>> = lines.iter().map(|l| l.split('\t').collect()).collect();
     assert_eq!(lines.len(), 3, "the tombstone is left out: {lines:#?}");
-    assert!(fields.iter().all(|f| f.len() == 5 && f[0].len() == 22));
+    assert!(fields.iter().all(|f| f.len() == 6 && f[0].len() == 22));
 
     // Books in title order; tabs and line breaks inside fields become spaces.
     assert_eq!(
-        fields[0][1..],
+        fields[0][1..5],
         [
             "The Orchard Ledger",
             "Rings",
@@ -85,11 +85,11 @@ fn every_live_entry_is_one_searchable_line() {
         ]
     );
     assert_eq!(
-        fields[1][1..],
+        fields[1][1..5],
         ["The Orchard Ledger", "", "", "An orphan thought."]
     );
     assert_eq!(
-        fields[2][1..],
+        fields[2][1..5],
         [
             "Zebra Field Notes",
             "",

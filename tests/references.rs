@@ -112,7 +112,7 @@ fn everything_in_calibre_is_a_source_with_or_without_highlights() {
     );
     assert_eq!(
         all[0].line(),
-        format!("{TALK}\tA Talk [on trees]\t\t[A Talk \\[on trees\\]](flor:source/{TALK})")
+        format!("{TALK}\tA Talk [on trees]\t\t[A Talk \\[on trees\\]](flor:source/{TALK})\t")
     );
 }
 

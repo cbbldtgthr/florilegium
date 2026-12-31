@@ -1,5 +1,5 @@
 // Draws the highlights cited in a `flor` code block, one per line: the ID, then
-// the book's title. Only the ID counts; the title is for people, and is checked.
+// the book's title or short title. Only the ID counts; the title is for people, and is checked.
 // A link to `flor:source/ID` cites a whole source; a click on it shows the source
 // and every note that refers to it in a side panel. Everything comes from running
 // `flor`; the archive and the calibre library are never read here.
@@ -32,8 +32,8 @@ function parseBlock(source) {
 function problemWith({ id, title }, clipping) {
   switch (clipping.status) {
     case "found": {
-      const actual = clipping.book.title;
-      if (!title || tidy(title) === tidy(actual)) return null;
+      const { title: actual, short_title: short } = clipping.book;
+      if (!title || [actual, short ?? actual].some((t) => tidy(title) === tidy(t))) return null;
       return `This note says “${title}”, but the ID is for a highlight in “${actual}”. It may be the wrong ID.`;
     }
     case "deleted":
@@ -340,8 +340,8 @@ class SourcePicker extends FuzzySuggestModal {
     return this.found;
   }
 
-  getItemText({ title, authors }) {
-    return authors.length ? `${title} · ${authors.join(", ")}` : title;
+  getItemText({ title, short_title: short, authors }) {
+    return [title, short, authors.join(", ")].filter(Boolean).join(" · ");
   }
 
   onChooseItem({ id }) {

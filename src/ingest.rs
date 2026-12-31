@@ -162,6 +162,7 @@ pub fn ingest_clippings(
                     authors,
                     kindle_titles: Vec::new(),
                     calibre_uuid: None,
+                    short_title: None,
                     other: Default::default(),
                 };
                 archive.add_book(meta, &book.key);
@@ -299,6 +300,7 @@ pub fn ingest_calibre(
                     authors: book.authors.clone(),
                     kindle_titles: Vec::new(),
                     calibre_uuid: Some(uuid.clone()),
+                    short_title: None,
                     other: Default::default(),
                 };
                 archive.add_book(meta, &format!("calibre:{uuid}"));
@@ -327,7 +329,8 @@ pub fn ingest_calibre(
     for c in archive
         .books
         .iter()
-        .filter(|b| b.data.book.calibre_uuid.is_some())
+        // One without entries joins the Kindle's file by itself on linking.
+        .filter(|b| b.data.book.calibre_uuid.is_some() && !b.data.entries.is_empty())
     {
         let title = key_v1(&c.data.book.title);
         for k in archive

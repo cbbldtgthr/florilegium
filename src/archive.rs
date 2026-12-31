@@ -43,6 +43,9 @@ pub struct Book {
     pub kindle_titles: Vec<String>,
     /// calibre's book UUID, stable across library rebuilds; null until matched.
     pub calibre_uuid: Option<String>,
+    /// What citations call it, if not by its full title (`flor short-title`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub short_title: Option<String>,
     /// Fields this version does not know, kept so a rewrite never drops them.
     #[serde(flatten)]
     pub other: BTreeMap<String, Value>,
@@ -122,7 +125,23 @@ pub fn format_timestamp(t: Timestamp) -> String {
     t.strftime("%Y-%m-%dT%H:%M:%S%.3fZ").to_string()
 }
 
+impl Book {
+    /// What a citation calls it.
+    pub fn cited_as(&self) -> &str {
+        self.short_title.as_deref().unwrap_or(&self.title)
+    }
+}
+
 impl BookFile {
+    /// Whether it holds nothing that calibre couldn't tell again.
+    pub fn is_blank(&self) -> bool {
+        let b = &self.book;
+        self.entries.is_empty()
+            && b.kindle_titles.is_empty()
+            && b.short_title.is_none()
+            && b.other.is_empty()
+    }
+
     pub fn new(book: Book) -> BookFile {
         BookFile {
             schema_version: SCHEMA_VERSION,

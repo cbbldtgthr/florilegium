@@ -112,10 +112,11 @@ pub fn highlights(
     })
 }
 
-/// A book goes by its archive file name, its calibre UUID or its whole title
-/// in any case; a title two files share names both.
+/// A book goes by its archive file name, its calibre UUID, or its whole or
+/// short title in any case; a title two files share names both.
 fn is_named(b: &LoadedBook, name: &str) -> bool {
     b.file_name == name
         || b.data.book.calibre_uuid.as_deref() == Some(name)
         || b.data.book.title.to_lowercase() == name.to_lowercase()
+        || b.data.book.cited_as().to_lowercase() == name.to_lowercase()
 }

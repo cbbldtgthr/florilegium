@@ -44,6 +44,7 @@ fn book(title: &str, kindle_titles: &[&str], calibre_uuid: Option<&str>) -> Book
         authors: vec!["Mara Penn".into()],
         kindle_titles: kindle_titles.iter().map(|t| t.to_string()).collect(),
         calibre_uuid: calibre_uuid.map(String::from),
+        short_title: None,
         other: BTreeMap::new(),
     }
 }

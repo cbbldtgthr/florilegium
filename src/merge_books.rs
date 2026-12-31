@@ -86,6 +86,9 @@ pub fn merge_books(
         }
         _ => None,
     };
+    if book.short_title.is_none() {
+        book.short_title = absorbed.data.book.short_title.clone();
+    }
     for (k, v) in &absorbed.data.book.other {
         book.other.entry(k.clone()).or_insert_with(|| v.clone());
     }

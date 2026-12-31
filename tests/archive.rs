@@ -13,6 +13,7 @@ fn book() -> Book {
         authors: vec!["Orrin Vell".into()],
         kindle_titles: vec!["Z title".into(), "A title".into(), "A title".into()],
         calibre_uuid: None,
+        short_title: None,
         other: BTreeMap::new(),
     }
 }

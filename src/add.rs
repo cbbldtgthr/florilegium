@@ -72,6 +72,8 @@ pub struct Added {
     pub id: Option<String>,
     /// The source's title.
     pub title: Option<String>,
+    /// What to call the source in a citation, if it has a short title.
+    pub short_title: Option<String>,
     /// What happened to the note given: `added`, `unchanged`, or `conflict` if
     /// the highlight has a different one, which stays. Null if none was given.
     pub note: Option<&'static str>,
@@ -174,6 +176,7 @@ pub fn add(
             closest: None,
             id: None,
             title: None,
+            short_title: None,
             note: None,
             current_note: None,
             overlaps: Vec::new(),
@@ -298,6 +301,7 @@ impl Adding<'_, '_> {
             }
         };
         added.title = Some(title.clone());
+        added.short_title = own.and_then(|i| self.archive.books[i].data.book.short_title.clone());
 
         // A Kindle book not linked to calibre yet can hold the passage too.
         let key = key_v1(&title);
@@ -391,6 +395,7 @@ impl Adding<'_, '_> {
                             authors: known.authors.clone(),
                             kindle_titles: Vec::new(),
                             calibre_uuid: known.uuid.clone(),
+                            short_title: None,
                             other: Default::default(),
                         };
                         self.archive.add_book(book, &format!("calibre:{source}"));

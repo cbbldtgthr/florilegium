@@ -33,7 +33,9 @@ id="$(printf '%s\n' "$line" | cut -f1)"
 if $id_only; then
     citation="$id"
 else
-    title="$(printf '%s\n' "$line" | cut -f2)"
+    # The short title, if the book has one.
+    title="$(printf '%s\n' "$line" | cut -f6)"
+    [ -n "$title" ] || title="$(printf '%s\n' "$line" | cut -f2)"
     citation="$(printf '```flor\n%s %s\n```' "$id" "$title")"
 fi
 

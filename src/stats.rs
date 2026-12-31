@@ -49,6 +49,7 @@ pub struct BookRef {
     /// `highlights --book` takes.
     pub file: String,
     pub title: String,
+    pub short_title: Option<String>,
     pub authors: Vec<String>,
     /// calibre's ID for the book, where known.
     pub calibre_uuid: Option<String>,
@@ -59,6 +60,7 @@ impl BookRef {
         BookRef {
             file: b.file_name.clone(),
             title: b.data.book.title.clone(),
+            short_title: b.data.book.short_title.clone(),
             authors: b.data.book.authors.clone(),
             calibre_uuid: b.data.book.calibre_uuid.clone(),
         }

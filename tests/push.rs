@@ -79,6 +79,7 @@ fn archive(entries: Vec<Entry>) -> tempfile::TempDir {
             authors: vec!["Mara Penn".into()],
             kindle_titles: vec!["The Orchard Ledger (Penn, Mara)".into()],
             calibre_uuid: Some(BOOK_UUID.into()),
+            short_title: None,
             other: BTreeMap::new(),
         },
         "key",

@@ -1,6 +1,6 @@
 //! `list`: every live entry on one line, for searching and picking an ID to
 //! cite (`just find` feeds it to fzf). Tab-separated: ID, book, chapter,
-//! text, note. Tabs and line breaks inside fields become spaces.
+//! text, note, and the book's short title. Tabs and line breaks inside fields become spaces.
 
 use std::path::Path;
 
@@ -22,6 +22,7 @@ pub fn list(dir: &Path) -> Result<Vec<String>, String> {
                 &chapter(e),
                 e.text.as_deref().unwrap_or(""),
                 e.note.as_deref().unwrap_or(""),
+                b.data.book.short_title.as_deref().unwrap_or(""),
             ];
             out.push(
                 fields

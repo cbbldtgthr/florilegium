@@ -10,7 +10,7 @@ use std::path::Path;
 
 use serde_json::{Map, Value, json};
 
-use crate::archive::{Archive, Entry, EntryType, SaveReport};
+use crate::archive::{Archive, Entry, EntryType, LoadedBook, SaveReport};
 use crate::calibre::WRITABLE_FORMAT;
 use crate::calibre::db::Library;
 use books::{BookMatch, Candidate, How, MatchConfig, Overrides, match_book};
@@ -140,9 +140,19 @@ pub fn derive_entries(
 ) -> Result<Vec<BookDerive>, String> {
     let calibre_books = lib.books()?;
     let overrides = Overrides::load(&archive.dir)?;
+    // A file without entries, there only for a source's short title, doesn't
+    // stand in the way: the file being linked takes it over.
+    let empty: BTreeMap<String, LoadedBook> = archive
+        .books
+        .iter()
+        .filter(|b| b.data.entries.is_empty() && b.data.book.kindle_titles.is_empty())
+        .filter_map(|b| Some((b.data.book.calibre_uuid.clone()?, b.clone())))
+        .collect();
+    let mut taken_over: Vec<String> = Vec::new();
     let claimed: BTreeMap<String, String> = archive
         .books
         .iter()
+        .filter(|b| !empty.values().any(|e| e.file_name == b.file_name))
         .filter_map(|b| {
             b.data
                 .book
@@ -198,6 +208,16 @@ pub fn derive_entries(
                         _ => {}
                     }
                     if book.book.calibre_uuid.is_none() {
+                        if let Some(e) = empty.get(&uuid) {
+                            let from = &e.data.book;
+                            if book.book.short_title.is_none() {
+                                book.book.short_title = from.short_title.clone();
+                            }
+                            for (k, v) in &from.other {
+                                book.book.other.entry(k.clone()).or_insert(v.clone());
+                            }
+                            taken_over.push(e.file_name.clone());
+                        }
                         book.book.calibre_uuid = Some(uuid);
                     }
                     match c.formats.get(WRITABLE_FORMAT) {
@@ -251,6 +271,13 @@ pub fn derive_entries(
         });
     }
 
+    while let Some(i) = archive
+        .books
+        .iter()
+        .position(|b| taken_over.contains(&b.file_name))
+    {
+        archive.remove_book(i);
+    }
     Ok(reports)
 }
 
