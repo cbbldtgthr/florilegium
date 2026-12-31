@@ -62,6 +62,47 @@ and puts the block for the chosen one at the cursor. `flor list` has what it nee
 
 ---
 
+## Sources and authors
+
+The archive should name every source and author without calibre, in case the library
+software is ever replaced. It keeps a reference to each, not a copy of calibre's metadata.
+
+### Keep every source in the archive
+A source with highlights or a short title has a file in the archive with its title,
+authors and calibre UUID. For any other, only calibre knows which title belongs to an ID,
+so a link to it would lose its meaning along with the library. Give every source in the
+library such a file, from a command that can be run again: with nothing new it changes no
+bytes. `Archive`, `check` and linking already handle a file without entries, and a short
+title is stored in the same file, so neither has to move. To settle:
+
+- What happens when calibre's title or authors change, or a book leaves calibre. The
+  record should outlive the book.
+- A file whose short title is removed is deleted today if nothing else is in it. It has
+  to stay once it is the source's record.
+- `sources` lists only what calibre has. It should also work from the archive alone.
+
+### Link to an author
+`flor:author/ID` should cite an author the way `flor:source/ID` cites a source, with
+lookup, `find`, the Obsidian panel and `references` to match. `references` for an author
+finds links to the author and, on request, notes that refer to any of their sources.
+Needs the item above, since a source's record is what names its authors.
+
+- calibre gives an author only a row number, which a rebuilt library can change, so the
+  ID is the archive's own. Once given it never moves, also when the name is corrected.
+- One author can go by several names ("Mara Penn", "Mara J. Penn"), so an author keeps
+  its other names, and all lead to one ID. Joining two authors keeps both IDs working, as
+  an entry's aliases do. Two people can share a name, so names alone must not join them.
+- "Unknown" and an empty name are not authors.
+- Kindle files write "Penn, Mara" where calibre has "Mara Penn".
+- The author records can't be `.json` files beside the books, since each is read as one.
+
+A video's authors are the channel or channels that published it, as YouTube lists them,
+whoever speaks in it. calibre's author is now sometimes the speaker, and nothing says
+which, so those need correcting from the video's page first. Still to decide: is a channel
+named after a person the same author as that person, who may also have written books?
+
+---
+
 ## Reading statistics
 
 ### Tell a missed import from a quiet period
