@@ -30,6 +30,10 @@ fn entry(id: &str, source: &str) -> Entry {
         } else {
             BTreeMap::new()
         },
+        hand: None,
+        own_note: None,
+        context: None,
+        found_in: None,
         other: BTreeMap::new(),
     }
 }

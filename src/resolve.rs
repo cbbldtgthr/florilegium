@@ -120,7 +120,7 @@ pub struct Clipping {
     pub created: Option<String>,
     /// Kindle location range, when known.
     pub location: Option<[u32; 2]>,
-    /// Kindle page range, when known.
+    /// Page range as the Kindle gave it, or the PDF's page, when known.
     pub page: Option<[u32; 2]>,
     /// For `ambiguous`: the entries claiming the ID.
     pub claimants: Vec<String>,
@@ -185,15 +185,28 @@ impl Clipping {
             c.note = e.note.clone();
             c.created = e.created.clone();
             c.location = e.kindle.as_ref().and_then(|k| k.location);
-            c.page = e.kindle.as_ref().and_then(|k| k.page);
+            let pdf_page = e.found_in.as_ref().and_then(|f| f.page);
+            c.page = e
+                .kindle
+                .as_ref()
+                .and_then(|k| k.page)
+                .or(pdf_page.map(|p| [p, p]));
         }
         c
     }
 }
 
 /// The commands that take highlight IDs, and their options that take a value.
-const ID_COMMANDS: [&str; 2] = ["resolve", "references"];
-const VALUE_OPTIONS: [&str; 4] = ["--archive", "--notes", "--library", "--config"];
+const ID_COMMANDS: [&str; 3] = ["resolve", "references", "note"];
+const VALUE_OPTIONS: [&str; 7] = [
+    "--archive",
+    "--notes",
+    "--library",
+    "--config",
+    "--add",
+    "--replace",
+    "--join",
+];
 
 /// IDs are base64url, so one can start with `-` and look like a flag. For
 /// commands that take them, move every ID-shaped argument (not an option's

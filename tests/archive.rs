@@ -33,6 +33,10 @@ fn entry(id: &str, created: Option<&str>) -> Entry {
             raw_added_on: "Sunday, 4 January 2026 10:00:00".into(),
         }),
         calibre: BTreeMap::new(),
+        hand: None,
+        own_note: None,
+        context: None,
+        found_in: None,
         other: BTreeMap::new(),
     }
 }

@@ -2,6 +2,7 @@
 
 use std::path::Path;
 
+use crate::archive::Context;
 use crate::cfi::{Haystack, encode};
 use crate::epub::{Epub, SpineItem};
 use crate::norm::norm_v1;
@@ -87,6 +88,47 @@ impl BookText {
         Ok(BookText { docs, toc })
     }
 
+    /// A text in one piece, such as another format's: passages can be found in
+    /// it, but have no CFIs or chapters.
+    pub fn plain(text: &str) -> BookText {
+        let spine = SpineItem {
+            index: 0,
+            name: String::new(),
+            media_type: String::new(),
+        };
+        BookText {
+            docs: vec![Doc {
+                spine,
+                parsed: Ok((Dom::default(), Haystack::plain(text.to_string()))),
+                offset: 0,
+            }],
+            toc: Vec::new(),
+        }
+    }
+
+    /// The passage as the book has it, on one line.
+    pub fn words(&self, hit: Hit) -> String {
+        let words = self.raw(hit).1.split_whitespace();
+        words.collect::<Vec<_>>().join(" ")
+    }
+
+    /// What comes before the passage in its document.
+    pub fn before(&self, hit: Hit) -> &str {
+        self.raw(hit).0
+    }
+
+    /// Characters before the passage in its document, as they are.
+    pub fn raw_offset(&self, hit: Hit) -> usize {
+        self.before(hit).chars().count()
+    }
+
+    fn raw(&self, hit: Hit) -> (&str, &str) {
+        match &self.docs[hit.doc].parsed {
+            Ok((_, hay)) => hay.raw(hit.range),
+            Err(_) => ("", ""),
+        }
+    }
+
     /// The titles calibre's viewer would record for a highlight starting at
     /// `hit`: those of the last TOC entry at or before it in reading order
     /// (the later TOC entry on a tie, i.e. the deeper one), with its titled
@@ -141,6 +183,35 @@ impl BookText {
         Located::NotFound {
             cross_spine: self.crosses_documents(&needle),
             unreadable_docs: self.docs.iter().any(|d| d.parsed.is_err()),
+        }
+    }
+
+    /// Of several places, the one between the words of `context`; all of them
+    /// still if none or more than one is.
+    pub fn in_context(&self, located: Located, context: &Context) -> Located {
+        let Located::Many(hits) = &located else {
+            return located;
+        };
+        let words = |t: &Option<String>| -> Vec<char> {
+            norm_v1(t.as_deref().unwrap_or("")).chars().collect()
+        };
+        let (before, after) = (words(&context.before), words(&context.after));
+        let mut fitting = hits.iter().filter(|h| {
+            let Ok((_, hay)) = &self.docs[h.doc].parsed else {
+                return false;
+            };
+            let (mut start, mut end) = h.range;
+            if start > 0 && hay.chars[start - 1] == ' ' {
+                start -= 1;
+            }
+            if hay.chars.get(end) == Some(&' ') {
+                end += 1;
+            }
+            hay.chars[..start].ends_with(&before) && hay.chars[end..].starts_with(&after)
+        });
+        match (fitting.next(), fitting.next()) {
+            (Some(one), None) => Located::One(*one),
+            _ => located,
         }
     }
 

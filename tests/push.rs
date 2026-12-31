@@ -54,6 +54,10 @@ fn entry(id: &str, text: &str, anchor: Option<Value>) -> Entry {
         calibre: anchor
             .map(|a| BTreeMap::from([("EPUB".to_string(), a)]))
             .unwrap_or_default(),
+        hand: None,
+        own_note: None,
+        context: None,
+        found_in: None,
         other: BTreeMap::new(),
     }
 }

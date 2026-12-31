@@ -344,6 +344,10 @@ pub fn push(
                 e.sources.push("calibre".into());
                 e.sources.sort();
             }
+            // calibre has the archive's note now; a later change there is news.
+            if let Some(over) = &mut e.own_note {
+                over.insert("calibre".into(), e.note.clone());
+            }
             if let Some(Value::Object(anchor)) = e.calibre.get_mut(WRITABLE_FORMAT) {
                 anchor.insert("timestamp".into(), json!(t));
             }

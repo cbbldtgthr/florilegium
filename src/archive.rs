@@ -14,6 +14,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
+use crate::source_text::FoundIn;
+
 pub const SCHEMA_VERSION: u32 = 2;
 
 /// User-edited, not a book file.
@@ -74,6 +76,21 @@ pub struct Entry {
     /// read from that format) or derived by the tool (EPUB only). The entry
     /// itself never depends on which format it came from.
     pub calibre: BTreeMap<String, Value>,
+    /// Present on an entry added by hand (`flor add`), with source `hand`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub hand: Option<HandBlock>,
+    /// Present once the note was written (or removed) in the archive itself:
+    /// no import changes the note from then on. Holds, by source, the note it
+    /// last gave, so an import can tell when that has changed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub own_note: Option<BTreeMap<String, Option<String>>>,
+    /// The words around the passage, to tell apart the places of one that is
+    /// in its book more than once.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<Context>,
+    /// Where a quote added by hand was found in its source.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub found_in: Option<FoundIn>,
     /// Fields this version does not know (a future source's block, a field the
     /// user added), kept so a rewrite never drops them.
     #[serde(flatten)]
@@ -85,6 +102,19 @@ pub struct KindleBlock {
     pub location: Option<[u32; 2]>,
     pub page: Option<[u32; 2]>,
     pub raw_added_on: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HandBlock {
+    /// The date as it was given: a day, or a full timestamp.
+    pub date: Option<String>,
+}
+
+/// Words that come right before and right after a passage in its book.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Context {
+    pub before: Option<String>,
+    pub after: Option<String>,
 }
 
 /// calibre's annotation timestamp text, e.g. `2026-04-12T03:43:39.157Z`.

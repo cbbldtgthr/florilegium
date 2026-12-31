@@ -84,6 +84,15 @@ impl Haystack {
         let mut raw = String::new();
         let mut segments = Vec::new();
         walk(dom, dom.body(), &mut raw, &mut segments);
+        Haystack::of(raw, segments)
+    }
+
+    /// Text that belongs to no document, so it has no points.
+    pub fn plain(raw: String) -> Haystack {
+        Haystack::of(raw, Vec::new())
+    }
+
+    fn of(raw: String, segments: Vec<Segment>) -> Haystack {
         let n = norm_v1_mapped(&raw);
         Haystack {
             raw,
@@ -102,6 +111,13 @@ impl Haystack {
             .filter(|&i| self.chars[i..i + needle.len()] == *needle)
             .map(|i| (i, i + needle.len()))
             .collect()
+    }
+
+    /// The raw text before a character range, and the range's own.
+    pub fn raw(&self, (start, end): (usize, usize)) -> (&str, &str) {
+        let from = self.char_raw[start];
+        let to = self.raw_segment_end(self.char_raw[end - 1]);
+        (&self.raw[..from], &self.raw[from..to])
     }
 
     /// The text-node points bounding a character range.

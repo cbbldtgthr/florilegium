@@ -86,8 +86,17 @@ pub enum Outcome {
     },
 }
 
+/// A source's note that an import did not take, because the archive has its
+/// own and the source's has changed since.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeptNote {
+    pub source: &'static str,
+    pub theirs: Option<String>,
+    pub ours: Option<String>,
+}
+
 /// Merge one incoming entry into `file`.
-pub fn merge(file: &mut BookFile, incoming: &Incoming) -> Outcome {
+pub fn merge(file: &mut BookFile, incoming: &Incoming) -> (Outcome, Option<KeptNote>) {
     let wanted: BTreeSet<&str> = incoming.ids.iter().map(String::as_str).collect();
     let matched: Vec<usize> = file
         .entries
@@ -102,7 +111,7 @@ pub fn merge(file: &mut BookFile, incoming: &Incoming) -> Outcome {
             let entry = create(incoming);
             let id = entry.id.clone();
             file.entries.push(entry);
-            Outcome::Created { id }
+            (Outcome::Created { id }, None)
         }
         [one] => {
             let entry = &mut file.entries[*one];
@@ -110,14 +119,15 @@ pub fn merge(file: &mut BookFile, incoming: &Incoming) -> Outcome {
             let id = entry.id.clone();
             add_aliases(entry, &incoming.ids);
             if entry.deleted {
-                return Outcome::TombstoneMatched { id };
+                return (Outcome::TombstoneMatched { id }, None);
             }
-            update(entry, incoming);
-            if *entry == before {
+            let kept = update(entry, incoming);
+            let outcome = if *entry == before {
                 Outcome::Unchanged { id }
             } else {
                 Outcome::Updated { id }
-            }
+            };
+            (outcome, kept)
         }
         many => {
             let survivor = pick_survivor(file, many, &incoming.ids);
@@ -130,11 +140,14 @@ pub fn merge(file: &mut BookFile, incoming: &Incoming) -> Outcome {
                 add_aliases(&mut merged, &loser_ids);
                 merged.sources.extend(loser.sources.iter().cloned());
                 merged.deleted |= loser.deleted;
+                keep_own_parts(&mut merged, loser);
             }
             add_aliases(&mut merged, &incoming.ids);
-            if !merged.deleted {
-                update(&mut merged, incoming);
-            }
+            let kept = if merged.deleted {
+                None
+            } else {
+                update(&mut merged, incoming)
+            };
             absorbed.sort();
             let id = merged.id.clone();
             file.entries[survivor] = merged;
@@ -143,8 +156,32 @@ pub fn merge(file: &mut BookFile, incoming: &Incoming) -> Outcome {
             for i in losers {
                 file.entries.remove(i);
             }
-            Outcome::Merged { id, absorbed }
+            (Outcome::Merged { id, absorbed }, kept)
         }
+    }
+}
+
+/// What an absorbed entry has that no source would bring back.
+fn keep_own_parts(e: &mut Entry, loser: &Entry) {
+    if let Some(over) = &loser.own_note {
+        e.note = match (&e.own_note, &e.note, &loser.note) {
+            (Some(_), Some(a), Some(b)) if a != b => Some(format!("{a}\n\n{b}")),
+            (Some(_), Some(a), _) => Some(a.clone()),
+            (_, _, theirs) => theirs.clone(),
+        };
+        let own = e.own_note.get_or_insert_default();
+        for (source, note) in over {
+            own.entry(source.clone()).or_insert_with(|| note.clone());
+        }
+    }
+    if e.hand.is_none() {
+        e.hand = loser.hand.clone();
+    }
+    if e.context.is_none() {
+        e.context = loser.context.clone();
+    }
+    if e.found_in.is_none() {
+        e.found_in = loser.found_in.clone();
     }
 }
 
@@ -187,6 +224,10 @@ fn create(incoming: &Incoming) -> Entry {
         sources: Vec::new(),
         kindle: None,
         calibre: BTreeMap::new(),
+        hand: None,
+        own_note: None,
+        context: None,
+        found_in: None,
         other: Default::default(),
     };
     add_aliases(&mut e, &incoming.ids);
@@ -196,14 +237,15 @@ fn create(incoming: &Incoming) -> Entry {
 }
 
 /// Last ingest wins per field, on purpose: the user reviews every change in
-/// the diff, so there is no conflict machinery.
-fn update(e: &mut Entry, incoming: &Incoming) {
+/// the diff. The exception is a note written in the archive, which stays; the
+/// result says when the source has a new one that was not taken.
+fn update(e: &mut Entry, incoming: &Incoming) -> Option<KeptNote> {
     if e.text != incoming.text {
         // Derived anchors describe the old text; native and manual ones stay.
         e.calibre.retain(|_, anchor| !is_derived(anchor));
     }
     e.text = incoming.text.clone();
-    e.note = incoming.note.clone();
+    let kept = take_note(e, incoming);
     if incoming.block.dates_creation() {
         e.created = incoming.created.clone();
     }
@@ -213,6 +255,28 @@ fn update(e: &mut Entry, incoming: &Incoming) {
         e.sources.sort();
     }
     incoming.block.store(e);
+    kept
+}
+
+fn take_note(e: &mut Entry, incoming: &Incoming) -> Option<KeptNote> {
+    let source = incoming.block.source();
+    let Some(over) = &mut e.own_note else {
+        e.note = incoming.note.clone();
+        return None;
+    };
+    // A source that has not met this entry before has nothing to compare with,
+    // so any note it brings is news; having none is not.
+    let last = over.get(source).cloned().unwrap_or(None);
+    if incoming.note == e.note || incoming.note == last {
+        return None;
+    }
+    // Remembered, so that it is reported once.
+    over.insert(source.to_string(), incoming.note.clone());
+    Some(KeptNote {
+        source,
+        theirs: incoming.note.clone(),
+        ours: e.note.clone(),
+    })
 }
 
 pub fn is_derived(anchor: &Value) -> bool {

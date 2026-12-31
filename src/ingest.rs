@@ -42,7 +42,7 @@ impl BookReport {
         touched: &mut BTreeSet<String>,
         warnings: &mut Vec<String>,
     ) {
-        let outcome = merge(file, incoming);
+        let (outcome, kept) = merge(file, incoming);
         let id = match &outcome {
             Outcome::Created { id }
             | Outcome::Updated { id }
@@ -54,6 +54,17 @@ impl BookReport {
             warnings.push(format!(
                 "entry {id} in {} matched more than one incoming entry; the last one won",
                 self.file_name
+            ));
+        }
+        if let Some(k) = kept {
+            let show =
+                |n: &Option<String>| n.as_ref().map_or("no note".into(), |n| format!("{n:?}"));
+            warnings.push(format!(
+                "entry {id} in {}: {} now has {}; kept the archive's own: {}. Change it with `flor note`",
+                self.file_name,
+                k.source,
+                show(&k.theirs),
+                show(&k.ours)
             ));
         }
         match outcome {

@@ -99,6 +99,16 @@ check:
 resolve id *args:
     cargo run --quiet -- resolve "$@"
 
+# Add quotes no reader recorded, from FILE or standard input, one JSON object per line; add `--dry-run` or `--json`
+[positional-arguments]
+add *args:
+    cargo run --quiet --release -- add "$@"
+
+# Show an entry's note, or change it with `--add TEXT`, `--replace TEXT`, `--join TEXT` or `--remove`
+[positional-arguments]
+note id *args:
+    cargo run --quiet -- note "$@"
+
 # List every source in calibre, or look up IDs; add `--json` for the versioned shape other tools read
 [positional-arguments]
 sources *args:

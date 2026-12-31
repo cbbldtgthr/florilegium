@@ -5,6 +5,7 @@ use std::process::ExitCode;
 use clap::{Args, Parser, Subcommand};
 use jiff::civil::Date;
 
+use florilegium::add::{AddReport, add};
 use florilegium::calibre::db::Library;
 use florilegium::check::check;
 use florilegium::config::Config;
@@ -19,6 +20,7 @@ use florilegium::kindle::parse::{RawClipping, parse};
 use florilegium::kindle::replay::replay;
 use florilegium::list::list;
 use florilegium::merge_books::merge_books;
+use florilegium::note::{Change, note};
 use florilegium::period::{Period, parse_day};
 use florilegium::push::{PushOptions, PushReport, calibre_debug, push, running_calibre_processes};
 use florilegium::references::{Kind, references};
@@ -239,6 +241,78 @@ enum Command {
         #[arg(long)]
         show_deleted: bool,
     },
+    /// Add quotes that no reader recorded, and get an ID for each. Reads one
+    /// JSON object per line: `source` (as `sources` gives it), `text`, `date`
+    /// (a day, or null if unknown), and optionally `note`, and `before` or
+    /// `after`, the words around a passage that is in the book more than once.
+    /// The text has to be in the source, or the quote is refused. A passage the
+    /// archive has already keeps its ID. Exits 1 if a quote is refused, a line
+    /// can't be used or a note conflicts
+    Add {
+        /// The file with the quotes; `-` reads standard input
+        #[arg(default_value = "-")]
+        file: PathBuf,
+        /// Archive directory
+        #[arg(long, env = "FLOR_ARCHIVE")]
+        archive: PathBuf,
+        /// calibre library root, only read, to check each quote against its
+        /// source; defaults to [calibre] library in config.toml
+        #[arg(long, env = "FLOR_CALIBRE_LIBRARY")]
+        library: Option<PathBuf>,
+        /// Settings file; defaults to config.toml in the archive, if present
+        #[arg(long)]
+        config: Option<PathBuf>,
+        /// Report what would change, IDs included, without writing anything
+        #[arg(long)]
+        dry_run: bool,
+        /// One JSON object per quote, per line, in a stable, versioned shape
+        /// for other tools
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show the note on an entry, or change it in the archive, where imports
+    /// then leave it alone. `-` as TEXT reads standard input. Exits 1 if there
+    /// is a different note already and neither --replace nor --join was given
+    Note {
+        /// The entry's ID, or any alias it has had (may start with `-`)
+        id: String,
+        /// Give it this note, if it has none
+        #[arg(
+            long,
+            value_name = "TEXT",
+            allow_hyphen_values = true,
+            group = "change"
+        )]
+        add: Option<String>,
+        /// Give it this note instead of the one it has
+        #[arg(
+            long,
+            value_name = "TEXT",
+            allow_hyphen_values = true,
+            group = "change"
+        )]
+        replace: Option<String>,
+        /// Put this below the note it has
+        #[arg(
+            long,
+            value_name = "TEXT",
+            allow_hyphen_values = true,
+            group = "change"
+        )]
+        join: Option<String>,
+        /// Take its note away
+        #[arg(long, group = "change")]
+        remove: bool,
+        /// Archive directory
+        #[arg(long, env = "FLOR_ARCHIVE")]
+        archive: PathBuf,
+        /// Report what would change without writing anything
+        #[arg(long)]
+        dry_run: bool,
+        /// One JSON object in a stable, versioned shape for other tools
+        #[arg(long)]
+        json: bool,
+    },
     /// List everything in the calibre library that a note can cite, with or
     /// without highlights: ID, title, authors and a link ready to paste. With
     /// IDs, look those up; exits 1 if any is unknown
@@ -394,6 +468,31 @@ fn main() -> ExitCode {
             raw,
             show_deleted,
         } => run_resolve(&ids, &archive, json, raw, show_deleted),
+        Command::Add {
+            file,
+            archive,
+            library,
+            config,
+            dry_run,
+            json,
+        } => run_add(&file, &archive, library, config.as_deref(), dry_run, json),
+        Command::Note {
+            id,
+            add,
+            replace,
+            join,
+            remove,
+            archive,
+            dry_run,
+            json,
+        } => {
+            let change = add
+                .map(Change::Add)
+                .or(replace.map(Change::Replace))
+                .or(join.map(Change::Join))
+                .or(remove.then_some(Change::Remove));
+            run_note(&id, change, &archive, dry_run, json)
+        }
         Command::Sources {
             ids,
             archive,
@@ -915,6 +1014,152 @@ fn run_resolve(
         ExitCode::FAILURE
     } else if deleted {
         ExitCode::from(2)
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+fn read_stdin() -> Result<String, String> {
+    std::io::read_to_string(std::io::stdin())
+        .map_err(|e| format!("cannot read standard input: {e}"))
+}
+
+fn run_add(
+    file: &Path,
+    archive: &Path,
+    library: Option<PathBuf>,
+    config: Option<&Path>,
+    dry_run: bool,
+    json: bool,
+) -> ExitCode {
+    let result = Config::load(config, archive).and_then(|config| {
+        let input = if file == Path::new("-") {
+            read_stdin()?
+        } else {
+            std::fs::read_to_string(file)
+                .map_err(|e| format!("cannot read {}: {e}", file.display()))?
+        };
+        let library = library.or(config.calibre.library.clone());
+        add(&input, archive, library.as_deref(), &config, dry_run)
+    });
+    let AddReport { quotes, warnings } = match result {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("{e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    for w in &warnings {
+        eprintln!("warning: {w}");
+    }
+    for q in &quotes {
+        if json {
+            println!("{}", serde_json::to_string(q).expect("results serialise"));
+            continue;
+        }
+        let title = q.title.as_deref().unwrap_or("");
+        let id = q.id.as_deref().unwrap_or("-");
+        println!("line {}: {}  {id}  {title}", q.line, q.status);
+        if let Some(e) = &q.error {
+            println!("    {e}");
+        }
+        match q.reason {
+            Some("no-source") => println!("    calibre doesn't have this source"),
+            Some("no-text") => println!(
+                "    the source has no text to search; is it a scan, or not in calibre's full-text index?"
+            ),
+            Some(_) => println!("    not in its text ({})", q.searched.join(", ")),
+            None => {}
+        }
+        if let Some(c) = &q.closest {
+            println!("    the closest is: {c}");
+        }
+        if q.note == Some("conflict") {
+            println!(
+                "    not added, as it has a different note: {}",
+                q.current_note.as_deref().unwrap_or("")
+            );
+        }
+        for o in &q.overlaps {
+            println!("    overlaps with {}: {}", o.id, o.text);
+        }
+        match &q.place {
+            Some(p) if p.matched == "ambiguous" => println!(
+                "    in the source {} times; give the words before or after it",
+                p.occurrences.unwrap_or(0)
+            ),
+            Some(p) if p.matched == "unmatched" => println!(
+                "    not placed in the book: {}",
+                p.reason.as_deref().unwrap_or("unknown")
+            ),
+            _ => {}
+        }
+    }
+    if !json {
+        let count = |s: &str| quotes.iter().filter(|q| q.status == s).count();
+        println!(
+            "{}{} created, {} already there, {} deleted, {} refused, {} errors",
+            if dry_run { "dry run: " } else { "" },
+            count("created"),
+            count("exists"),
+            count("deleted"),
+            count("refused"),
+            count("error")
+        );
+    }
+    if quotes
+        .iter()
+        .any(|q| matches!(q.status, "error" | "refused") || q.note == Some("conflict"))
+    {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+fn run_note(
+    id: &str,
+    change: Option<Change>,
+    archive: &Path,
+    dry_run: bool,
+    json: bool,
+) -> ExitCode {
+    let text = |t: String| if t == "-" { read_stdin() } else { Ok(t) };
+    let change = match change {
+        Some(Change::Add(t)) => text(t).map(|t| Some(Change::Add(t))),
+        Some(Change::Replace(t)) => text(t).map(|t| Some(Change::Replace(t))),
+        Some(Change::Join(t)) => text(t).map(|t| Some(Change::Join(t))),
+        other => Ok(other),
+    };
+    let given = change.clone();
+    let r = match change.and_then(|c| note(archive, id, c.as_ref(), dry_run)) {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("{e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let failed = matches!(r.status, "conflict" | "unknown" | "deleted" | "ambiguous");
+    if json {
+        println!("{}", serde_json::to_string(&r).expect("notes serialise"));
+    } else if let ("conflict", Ok(Some(Change::Add(given)))) = (r.status, given) {
+        eprintln!(
+            "{id} has a different note already; nothing changed. Use --replace or --join.\n\nIt has:\n{}\n\nYou gave:\n{}",
+            r.note.as_deref().unwrap_or(""),
+            given.trim()
+        );
+    } else if failed {
+        eprintln!("{id}: {}", r.status);
+    } else {
+        if r.status != "found" {
+            eprintln!("{}{}", r.status, if dry_run { " (dry run)" } else { "" });
+        }
+        if let Some(n) = &r.note {
+            println!("{n}");
+        }
+    }
+    if failed {
+        ExitCode::FAILURE
     } else {
         ExitCode::SUCCESS
     }

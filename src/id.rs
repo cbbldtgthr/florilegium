@@ -15,6 +15,9 @@ use crate::norm::norm_v1;
 /// Namespace for Kindle-originated IDs. Never change it.
 const KINDLE_NAMESPACE: Uuid = Uuid::from_u128(0x0438ebe6_c7bc_4b31_9c25_d7a5d4810ae9);
 
+/// Namespace for IDs of quotes added by hand. Never change it.
+const HAND_NAMESPACE: Uuid = Uuid::from_u128(0x6f1f5f0b_2c5e_4a53_9a0e_7d0c4b1e92a7);
+
 const SEP: char = '\u{1F}';
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -85,6 +88,14 @@ pub fn kindle_id(c: &KindleClippingKey) -> String {
     encode(Uuid::new_v5(&KINDLE_NAMESPACE, name.as_bytes()))
 }
 
+/// The ID of a quote added by hand: its source (calibre's UUID) and its text,
+/// so adding it again, or on another machine, gives the same one. The recipe
+/// is frozen like Kindle's.
+pub fn hand_id(source: &str, text: &str) -> String {
+    let name = ["v1", &source.to_lowercase(), &norm_v1(text)].join(&SEP.to_string());
+    encode(Uuid::new_v5(&HAND_NAMESPACE, name.as_bytes()))
+}
+
 fn encode(u: Uuid) -> String {
     URL_SAFE_NO_PAD.encode(u.as_bytes())
 }
@@ -148,6 +159,17 @@ mod tests {
         for (input, want) in cases {
             assert_eq!(kindle_id(&input), want, "input: {input:?}");
         }
+    }
+
+    #[test]
+    fn golden_vector_for_quotes_added_by_hand() {
+        let source = "11111111-2222-4333-8444-555555555555";
+        let text = "The orchard keeps two ledgers.";
+        let id = hand_id(source, text);
+        assert_eq!(id, "vh5dtWFIUFGzkxGABz5bvw");
+        // Line breaks and quote marks from another copy of the text don't matter.
+        assert_eq!(hand_id(source, " The orchard\nkeeps  two ledgers. "), id);
+        assert_ne!(hand_id("another source", text), id);
     }
 
     #[test]

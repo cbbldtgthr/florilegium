@@ -7,7 +7,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde_json::Value;
 
 /// calibre's viewer stores its highlights under this user.
@@ -138,6 +138,31 @@ impl Library {
             }
         }
         Ok(books)
+    }
+
+    /// The text calibre extracted from a book's format for its full-text
+    /// search; none if it hasn't, or found no text.
+    pub fn indexed_text(&self, book: i64, format: &str) -> Result<Option<String>, String> {
+        let db = self.root.join("full-text-search.db");
+        if !db.is_file() {
+            return Ok(None);
+        }
+        let q = |e: rusqlite::Error| format!("cannot read calibre's text index: {e}");
+        let conn = Connection::open_with_flags(
+            &db,
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )
+        .map_err(q)?;
+        conn.busy_timeout(Duration::from_secs(10)).map_err(q)?;
+        let text: Option<String> = conn
+            .query_row(
+                "SELECT searchable_text FROM books_text WHERE book = ?1 AND format = ?2",
+                rusqlite::params![book, format],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(q)?;
+        Ok(text.filter(|t| !t.trim().is_empty()))
     }
 
     /// Annotation rows, optionally only for some books, in row order.

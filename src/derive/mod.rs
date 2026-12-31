@@ -117,9 +117,29 @@ pub fn derive_calibre(
     dry_run: bool,
 ) -> Result<DeriveReport, String> {
     let lib = Library::open(library)?;
-    let calibre_books = lib.books()?;
-    let overrides = Overrides::load(archive_dir)?;
     let mut archive = Archive::load(archive_dir)?;
+    let wanted_file = |name: &str| {
+        only_files.is_empty()
+            || only_files
+                .iter()
+                .any(|f| f.trim_end_matches(".json") == name.trim_end_matches(".json"))
+    };
+    let books = derive_entries(&lib, &mut archive, config, |file, e| {
+        wanted_file(file) && wants_derive(e, rederive)
+    })?;
+    let saved = archive.save(dry_run)?;
+    Ok(DeriveReport { books, saved })
+}
+
+/// Derive the entries `wanted` picks, by book file and entry, without saving.
+pub fn derive_entries(
+    lib: &Library,
+    archive: &mut Archive,
+    config: &DeriveConfig,
+    wanted: impl Fn(&str, &Entry) -> bool,
+) -> Result<Vec<BookDerive>, String> {
+    let calibre_books = lib.books()?;
+    let overrides = Overrides::load(&archive.dir)?;
     let claimed: BTreeMap<String, String> = archive
         .books
         .iter()
@@ -134,17 +154,10 @@ pub fn derive_calibre(
 
     let mut reports = Vec::new();
     for loaded in &mut archive.books {
-        let wanted = only_files.is_empty()
-            || only_files
-                .iter()
-                .any(|f| f.trim_end_matches(".json") == loaded.file_name.trim_end_matches(".json"));
-        if !wanted
-            || !loaded
-                .data
-                .entries
-                .iter()
-                .any(|e| wants_derive(e, rederive))
-        {
+        let targets: Vec<usize> = (0..loaded.data.entries.len())
+            .filter(|&i| wanted(&loaded.file_name, &loaded.data.entries[i]))
+            .collect();
+        if targets.is_empty() {
             continue;
         }
         let book = &mut loaded.data;
@@ -206,9 +219,6 @@ pub fn derive_calibre(
             };
 
         let mut counts: BTreeMap<String, usize> = BTreeMap::new();
-        let targets: Vec<usize> = (0..book.entries.len())
-            .filter(|&i| wants_derive(&book.entries[i], rederive))
-            .collect();
         let blocks: Vec<(usize, Map<String, Value>)> = match (&block_base, &text) {
             (Ok(book_id), Some(text)) => derive_book(
                 &book.entries,
@@ -241,11 +251,7 @@ pub fn derive_calibre(
         });
     }
 
-    let saved = archive.save(dry_run)?;
-    Ok(DeriveReport {
-        books: reports,
-        saved,
-    })
+    Ok(reports)
 }
 
 fn unmatched(reason: &str) -> Map<String, Value> {
@@ -274,7 +280,13 @@ fn derive_book(
     config: &DeriveConfig,
 ) -> Vec<(usize, Map<String, Value>)> {
     let locate = |e: &Entry| match (e.kind, &e.text) {
-        (EntryType::Highlight, Some(t)) => Some(text.locate(t, config.approximate_threshold)),
+        (EntryType::Highlight, Some(t)) => {
+            let located = text.locate(t, config.approximate_threshold);
+            Some(match &e.context {
+                Some(context) => text.in_context(located, context),
+                None => located,
+            })
+        }
         _ => None,
     };
 

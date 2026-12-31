@@ -77,13 +77,12 @@ or a record of the last import kept outside the archive.
 ## Later: two-way edits
 
 ### Fields edited on both sides
-Each source overwrites the fields it supplies (last ingest wins). Once an
+A note written in the archive stays there, whatever a source says. Between two
+sources, each still overwrites the fields it supplies (last ingest wins): once an
 entry lives in both Kindle and calibre, editing its note in calibre makes the
 calibre ingest bring the edit in and the next Kindle ingest put the Kindle
-version back: two diff hunks every cycle, not a one-off review. Decide
-between: `locked_fields` on an entry (the archive keeps those fields; no
-source overwrites them), or overwriting a field only when that source's own
-copy changed since its last ingest (needs the last-seen value per source,
-e.g. in the source block). The same applies to a pushed highlight's colour: a read-back of
-our own anchor keeps the archive's `style`, so re-colouring it in calibre is
-undone by the next push.
+version back: two diff hunks every cycle, not a one-off review. An own note
+remembers what each source last said; the same memory for every entry would let
+a source overwrite a field only when its own copy changed. The same applies to a
+pushed highlight's colour: a read-back of our own anchor keeps the archive's
+`style`, so re-colouring it in calibre is undone by the next push.

@@ -152,6 +152,87 @@ at hours when you normally read. Run `ingest-clippings` again to correct
 entries already in the archive. Only their date changes: IDs and the Kindle's own
 `Added on` text stay as they were.
 
+## Writing in the archive yourself
+
+### Notes
+
+`flor note` shows the note on a highlight, or changes it, straight in the archive:
+
+```bash
+flor note Q3xk9w2LmT7vPq1aZr5sYb --add "The rings are the honest one."
+```
+
+If the highlight has a different note already, nothing changes and you see both. Say
+what you want with `--replace TEXT` or `--join TEXT`, which puts the new one below the
+old. `--remove` takes the note away. With `-` as the text it reads standard input.
+
+What you write here is the archive's own: later imports leave it alone, also when you
+removed the note. If the copy on the Kindle or in calibre changes after that, the import
+tells you once and keeps yours. `push-calibre` shows your note in calibre.
+
+With `--json`, the answer has a stable, versioned shape. `status` is `added`, `replaced`,
+`joined`, `removed`, `unchanged`, `conflict` or `found`, or `unknown`, `deleted` or
+`ambiguous` for the ID. `note` is what the archive has now and `previous` what it had:
+
+```json
+{"version":1,"queried":"Q3xk9w2LmT7vPq1aZr5sYb","status":"conflict","id":"Q3xk9w2LmT7vPq1aZr5sYb",
+ "note":"An older thought.","previous":"An older thought."}
+```
+
+### Quotes no reader recorded
+
+`flor add` takes quotes you copied by hand, from a file or standard input, one JSON
+object per line. It looks each one up in its source, and gives it an ID that lasts
+like any other:
+
+```json
+{"source":"11111111-2222-4333-8444-555555555555","text":"The orchard keeps two ledgers","date":"2021-03-04","note":"So true."}
+{"source":"11111111-2222-4333-8444-555555555555","text":"Echo of the hills","date":null,"before":"In short:"}
+```
+
+- `source` is the ID `flor sources` gives.
+- `text` has to be in the source word for word. Only spacing and the style of quote
+  marks and dashes may differ, and the archive keeps the source's own words.
+- `date` is a day or a full timestamp. It can't be left out: give `null` if you don't
+  know it. A day is kept as noon in the archive's time zone.
+- `note` is optional and follows the rules above.
+- `before` and `after` are optional: the words right before or after the passage, for
+  one that is in the book more than once.
+
+```bash
+flor add quotes.jsonl --dry-run          # what would happen, IDs included
+flor add quotes.jsonl --json             # one result per quote
+```
+
+```json
+{"version":1,"line":1,"status":"created","reason":null,"searched":[],"closest":null,"id":"Q3xk9w2LmT7vPq1aZr5sYb",
+ "title":"The Orchard Ledger","note":"added","current_note":"So true.","overlaps":[],
+ "place":{"match":"exact","reason":null,"format":"EPUB","page":null,"occurrences":null,"chapter":["Part One","Rings"]},
+ "error":null}
+```
+
+`status` is one of:
+
+- `created`, or `exists` if the archive has the passage already: the ID is that
+  highlight's. Adding the same quotes again changes nothing.
+- `refused`, and nothing is added. The `reason` is `not-found` if the source doesn't have
+  the text; `closest` then gives the most similar passage, if there is one, so that you
+  can correct the quote. `no-text` means the source has no text to search, such as a
+  scan, and `no-source` that calibre doesn't have it.
+- `deleted` if the archive has the passage, but it was deleted there.
+- `error` if the line can't be used.
+
+One bad line doesn't stop the others, but the exit code is then non-zero. It is too when
+a `note` is a `conflict`. `overlaps` lists other highlights that share much of the text.
+
+`place` says where the passage is. If its `match` is `ambiguous`, the source has it more
+than once: add the quote again with `before` or `after`. A quote from an EPUB can be
+pushed to calibre like any highlight, and one from a PDF gets its page.
+
+The calibre library is only read. An EPUB is searched itself, and every other format
+through calibre's full-text search, so turn on indexing there (the FT button beside
+calibre's search bar) and let it finish.
+
 ## Citing a highlight from anywhere
 
 `just find` opens a fuzzy search over every entry's book, chapter, text and note,

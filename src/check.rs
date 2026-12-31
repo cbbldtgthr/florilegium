@@ -128,6 +128,20 @@ pub fn check(dir: &Path) -> Vec<Issue> {
                     "kindle block and kindle source disagree: each needs the other".into(),
                 );
             }
+            if e.sources.iter().any(|s| s == "hand") != e.hand.is_some() {
+                issue(
+                    file,
+                    Some(id),
+                    "hand block and hand source disagree: each needs the other".into(),
+                );
+            }
+            if e.hand.is_some() && e.found_in.is_none() {
+                issue(
+                    file,
+                    Some(id),
+                    "added by hand, but not checked against its source".into(),
+                );
+            }
             for (format, anchor) in &e.calibre {
                 let m = anchor.get("match").and_then(Value::as_str);
                 if let (Some("native"), Some(calibre_text)) =

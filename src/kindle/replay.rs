@@ -237,8 +237,13 @@ pub fn overlaps(a: &RawClipping, b: &RawClipping, config: &ReplayConfig) -> bool
     if a0 > b1 || b0 > a1 {
         return false;
     }
-    let ta = comparable_text(&a.text);
-    let tb = comparable_text(&b.text);
+    share_text(&a.text, &b.text, config)
+}
+
+/// Whether two passages share a substantial run of text.
+pub fn share_text(a: &str, b: &str, config: &ReplayConfig) -> bool {
+    let ta = comparable_text(a);
+    let tb = comparable_text(b);
     let shorter = ta.len().min(tb.len());
     if shorter == 0 {
         return false;
@@ -251,7 +256,7 @@ pub fn overlaps(a: &RawClipping, b: &RawClipping, config: &ReplayConfig) -> bool
 /// Lowercased `norm_v1` text without punctuation at either edge: extending a
 /// highlight usually turns its final `.` into `,`, which must not hide that the
 /// old text is still wholly inside the new one.
-fn comparable_text(text: &str) -> Vec<char> {
+pub fn comparable_text(text: &str) -> Vec<char> {
     norm_v1(text)
         .to_lowercase()
         .trim_matches(|c: char| !c.is_alphanumeric())
