@@ -191,11 +191,16 @@ impl Clipping {
     }
 }
 
+/// The commands that take highlight IDs, and their options that take a value.
+const ID_COMMANDS: [&str; 2] = ["resolve", "references"];
+const VALUE_OPTIONS: [&str; 4] = ["--archive", "--notes", "--library", "--config"];
+
 /// IDs are base64url, so one can start with `-` and look like a flag. For
-/// `resolve`, move every ID-shaped argument (not the value of `--archive`)
-/// after a `--`, keeping their order, so flags work before or after them.
+/// commands that take them, move every ID-shaped argument (not an option's
+/// value) after a `--`, keeping their order, so flags work before or after them.
 pub fn ids_after_double_dash(args: Vec<String>) -> Vec<String> {
-    if args.get(1).map(String::as_str) != Some("resolve") || args.iter().any(|a| a == "--") {
+    let takes_ids = args.get(1).is_some_and(|c| ID_COMMANDS.contains(&&**c));
+    if !takes_ids || args.iter().any(|a| a == "--") {
         return args;
     }
     let (mut rest, mut ids) = (args[..2].to_vec(), Vec::new());
@@ -204,7 +209,7 @@ pub fn ids_after_double_dash(args: Vec<String>) -> Vec<String> {
         if value_next {
             rest.push(a.clone());
             value_next = false;
-        } else if a == "--archive" {
+        } else if VALUE_OPTIONS.contains(&&**a) {
             rest.push(a.clone());
             value_next = true;
         } else if crate::check::is_id_shaped(a) {
@@ -261,6 +266,24 @@ mod tests {
                 "Abcdefghijklmnopqrstuv",
                 "x",
                 "--"
+            ])
+        );
+        // `references` takes one ID, which can start with a hyphen too.
+        assert_eq!(
+            ids_after_double_dash(args(&[
+                "aa",
+                "references",
+                "-QaKIS3PWPq1eiVpBvD80g",
+                "--notes",
+                "Abcdefghijklmnopqrstuv"
+            ])),
+            args(&[
+                "aa",
+                "references",
+                "--notes",
+                "Abcdefghijklmnopqrstuv",
+                "--",
+                "-QaKIS3PWPq1eiVpBvD80g"
             ])
         );
         // An explicit -- and other commands are left alone.

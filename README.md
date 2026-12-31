@@ -168,6 +168,56 @@ Paste it into a Markdown note. A block can cite several highlights, one per line
 Only the ID counts; the book's title is there so that you can see what is cited.
 `just find --id` copies the ID alone.
 
+### A whole book, article or video
+
+To mention a source without quoting from it, link to it. `just find-source` searches
+everything in your calibre library, with or without highlights, and copies the link:
+
+```markdown
+This is similar to what [The Orchard Ledger](flor:source/11111111-2222-4333-8444-555555555555) says.
+```
+
+It reads as the title everywhere, also where nothing knows about `flor`. The ID is
+calibre's own for the book. It stays the same when you replace the book's file,
+change its title, or move or rebuild the library, but a book you delete and add again
+gets a new one.
+
+`flor sources` lists every source, and `flor sources ID --json` looks one up:
+
+```json
+{"version":1,"queried":"11111111-…","status":"found","id":"11111111-…","title":"The Orchard Ledger",
+ "authors":["Mara Penn"],"formats":["EPUB"],"highlights":2,
+ "open":"calibre://show-book/My_Library/7","link":"[The Orchard Ledger](flor:source/11111111-…)"}
+```
+
+`status` is `found` or `unknown`. `open` shows the book in calibre, and is null once
+calibre no longer has it. `flor highlights --book ID` lists its highlights.
+
+### Which notes refer to it
+
+`flor references` takes a source's ID and a folder of Markdown notes, and finds every
+link to the source and every highlight cited from it. Give it a highlight's ID to find
+only that one:
+
+```bash
+flor references 11111111-2222-4333-8444-555555555555 --notes /path/to/notes --json
+```
+
+```json
+{"version":1,"queried":"11111111-…","kind":"source","status":"found","title":"The Orchard Ledger","count":2,
+ "references":[{"file":"journal/2026-01-04.md","line":3,"kind":"source","id":"11111111-…",
+                "text":"This is similar to what [The Orchard Ledger](flor:source/11111111-…) says.",
+                "before":"# Sunday","after":"This one stuck with me:"},
+               {"file":"journal/2026-01-04.md","line":8,"kind":"highlight","id":"Q3xk9w2LmT7vPq1aZr5sYb",
+                "text":"Q3xk9w2LmT7vPq1aZr5sYb The Orchard Ledger",
+                "before":"This one stuck with me:","after":null}]}
+```
+
+It reads the notes as they are now, so there is no index to keep up to date. `before`
+and `after` are the nearest lines of text outside code. Examples in other code blocks
+and in inline code don't count, and hidden folders are skipped. The exit code is zero
+even when nothing refers to the ID.
+
 ### In Obsidian
 
 The plugin in [`integrations/obsidian`](integrations/obsidian) shows the highlights
@@ -175,12 +225,30 @@ in place of the block, each with its note, book and chapter, when reading and in
 Live Preview. It says so when an ID isn't in the archive, or when the title next to
 it is another book's. It runs `flor`, so it works on desktop only.
 
+Click a link to a source, or a book's title under a highlight, and a side panel shows
+every note that refers to it, with a link to open it in calibre. "Cited in" under a
+highlight does the same for that highlight. The command "Show notes that refer to a
+source" lets you search for the source instead.
+
 1. Install `flor` with `cargo install --path .`.
 2. Copy the plugin into your vault with `just install-obsidian /path/to/vault`.
    Run both steps again to update.
 3. Restart Obsidian and turn on Florilegium under Settings → Community plugins.
-4. In the plugin's settings, enter the full path to your archive folder. Change the
-   path to `flor` if it isn't in `~/.cargo/bin`.
+4. In the plugin's settings, enter the full paths to your archive folder and your
+   calibre library. Change the path to `flor` if it isn't in `~/.cargo/bin`.
+
+### In Hugo
+
+Hugo makes an ordinary link of `flor:source/…`, which leads nowhere on a website. To
+show only the title, save this as `layouts/_default/_markup/render-link.html`:
+
+```go-html-template
+{{- if hasPrefix .Destination "flor:" -}}
+<cite>{{ .Text }}</cite>
+{{- else -}}
+<a href="{{ .Destination | safeURL }}"{{ with .Title }} title="{{ . }}"{{ end }}>{{ .Text }}</a>
+{{- end -}}
+```
 
 ### In other tools
 

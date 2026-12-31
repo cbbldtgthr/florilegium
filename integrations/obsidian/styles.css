@@ -25,3 +25,35 @@
   margin-bottom: 0.5em;
   color: var(--text-error);
 }
+
+.flor-panel h4,
+.flor-panel h5 {
+  margin: 0;
+}
+
+.flor-panel h5 {
+  margin-top: 1.5em;
+}
+
+.flor-file {
+  margin-top: 1em;
+}
+
+.flor-place {
+  margin-top: 0.25em;
+  padding: 0.5em;
+  border-radius: var(--radius-s);
+  background: var(--background-primary);
+  font-size: var(--font-ui-small);
+  cursor: pointer;
+}
+
+.flor-place:hover {
+  background: var(--background-modifier-hover);
+}
+
+.flor-quote {
+  padding-left: 0.5em;
+  border-left: 2px solid var(--blockquote-border-color);
+  color: var(--text-muted);
+}

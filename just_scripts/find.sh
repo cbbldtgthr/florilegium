@@ -40,10 +40,5 @@ fi
 printf '%s\n' "$citation"
 # The copied block ends in a line break, so that text after the cursor doesn't
 # land on its closing fence.
-for copy in pbcopy wl-copy "xclip -selection clipboard"; do
-    if command -v ${copy%% *} >/dev/null 2>&1; then
-        if $id_only; then printf '%s' "$citation"; else printf '%s\n' "$citation"; fi \
-            | $copy && echo "(copied to the clipboard)" >&2
-        break
-    fi
-done
+if $id_only; then printf '%s' "$citation"; else printf '%s\n' "$citation"; fi \
+    | ./just_scripts/copy.sh

@@ -21,7 +21,9 @@ use florilegium::list::list;
 use florilegium::merge_books::merge_books;
 use florilegium::period::{Period, parse_day};
 use florilegium::push::{PushOptions, PushReport, calibre_debug, push, running_calibre_processes};
+use florilegium::references::{Kind, references};
 use florilegium::resolve::{Clipping, Lookup, Resolved, Resolver};
+use florilegium::sources::{Sources, is_source_id};
 use florilegium::stats::stats;
 
 #[derive(Parser)]
@@ -237,6 +239,48 @@ enum Command {
         #[arg(long)]
         show_deleted: bool,
     },
+    /// List everything in the calibre library that a note can cite, with or
+    /// without highlights: ID, title, authors and a link ready to paste. With
+    /// IDs, look those up; exits 1 if any is unknown
+    Sources {
+        /// calibre UUIDs, as a link to a source has them
+        ids: Vec<String>,
+        /// Archive directory
+        #[arg(long, env = "FLOR_ARCHIVE")]
+        archive: PathBuf,
+        /// calibre library root; defaults to [calibre] library in config.toml
+        #[arg(long, env = "FLOR_CALIBRE_LIBRARY")]
+        library: Option<PathBuf>,
+        /// Settings file; defaults to config.toml in the archive, if present
+        #[arg(long)]
+        config: Option<PathBuf>,
+        /// One JSON object per source, per line, in a stable, versioned shape
+        /// for other tools
+        #[arg(long)]
+        json: bool,
+    },
+    /// Find every place in a folder of Markdown notes that refers to a source
+    /// (links to it, and highlights cited from it) or to one highlight
+    References {
+        /// A source's ID (its calibre UUID) or a highlight's (may start with `-`)
+        id: String,
+        /// The folder of notes; read as it is now, folders inside it included
+        #[arg(long, env = "FLOR_NOTES")]
+        notes: PathBuf,
+        /// Archive directory
+        #[arg(long, env = "FLOR_ARCHIVE")]
+        archive: PathBuf,
+        /// calibre library root, to know sources without highlights; defaults
+        /// to [calibre] library in config.toml
+        #[arg(long, env = "FLOR_CALIBRE_LIBRARY")]
+        library: Option<PathBuf>,
+        /// Settings file; defaults to config.toml in the archive, if present
+        #[arg(long)]
+        config: Option<PathBuf>,
+        /// One JSON object in a stable, versioned shape for other tools
+        #[arg(long)]
+        json: bool,
+    },
 }
 
 fn main() -> ExitCode {
@@ -350,6 +394,21 @@ fn main() -> ExitCode {
             raw,
             show_deleted,
         } => run_resolve(&ids, &archive, json, raw, show_deleted),
+        Command::Sources {
+            ids,
+            archive,
+            library,
+            config,
+            json,
+        } => run_sources(&ids, &archive, library, config.as_deref(), json),
+        Command::References {
+            id,
+            notes,
+            archive,
+            library,
+            config,
+            json,
+        } => run_references(&id, &notes, &archive, library, config.as_deref(), json),
     }
 }
 
@@ -859,6 +918,116 @@ fn run_resolve(
     } else {
         ExitCode::SUCCESS
     }
+}
+
+fn run_sources(
+    ids: &[String],
+    archive: &Path,
+    library: Option<PathBuf>,
+    config: Option<&Path>,
+    json: bool,
+) -> ExitCode {
+    let sources = Config::load(config, archive).and_then(|config| {
+        let library = library
+            .or(config.calibre.library)
+            .ok_or("no calibre library: pass --library or set [calibre] library in config.toml")?;
+        if let Some(id) = ids.iter().find(|id| !is_source_id(id)) {
+            return Err(format!("{id:?} is not a source's ID (a calibre UUID)"));
+        }
+        let sources = Sources::load(&library, archive)?;
+        Ok(if ids.is_empty() {
+            sources.all()
+        } else {
+            ids.iter().map(|id| sources.lookup(id)).collect()
+        })
+    });
+    let sources = match sources {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("{e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    use std::io::Write;
+    let mut out = std::io::stdout().lock();
+    for s in &sources {
+        let line = if json {
+            serde_json::to_string(s).expect("sources serialise")
+        } else if ids.is_empty() {
+            s.line()
+        } else if let Some(title) = &s.title {
+            let by = if s.authors.is_empty() {
+                String::new()
+            } else {
+                format!(" by {}", s.authors.join("; "))
+            };
+            format!(
+                "{title}{by}\n{} highlight(s)  {}\n{}\n{}",
+                s.highlights,
+                s.formats.join(", "),
+                s.open.as_deref().unwrap_or("No longer in calibre"),
+                s.link.as_deref().unwrap_or("")
+            )
+        } else {
+            eprintln!("{}: no source has this ID", s.queried);
+            continue;
+        };
+        // A closed pipe (fzf exiting early) just ends the listing.
+        if writeln!(out, "{line}").is_err() {
+            break;
+        }
+    }
+    if sources.iter().any(|s| s.status == "unknown") {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    }
+}
+
+fn run_references(
+    id: &str,
+    notes: &Path,
+    archive: &Path,
+    library: Option<PathBuf>,
+    config: Option<&Path>,
+    json: bool,
+) -> ExitCode {
+    let result = Config::load(config, archive).and_then(|config| {
+        let library = library.or(config.calibre.library);
+        references(id, notes, archive, library.as_deref())
+    });
+    let r = match result {
+        Ok(r) => r,
+        Err(e) => {
+            eprintln!("{e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string(&r).expect("references serialise")
+        );
+        return ExitCode::SUCCESS;
+    }
+    if r.status == "unknown" {
+        eprintln!("{id}: not in the archive or calibre; looking for it in the notes anyway");
+    }
+    for x in &r.references {
+        println!("{}:{}", x.file, x.line);
+        match x.kind {
+            Kind::Source => println!("    {}", x.text),
+            Kind::Highlight => {
+                // The line is only an ID and a title, so show what led to it.
+                if let Some(before) = &x.before {
+                    println!("    {before}");
+                }
+                println!("    > {}", x.text);
+            }
+        }
+    }
+    println!("{} reference(s)", r.count);
+    ExitCode::SUCCESS
 }
 
 fn print_resolved(r: &Resolved) {

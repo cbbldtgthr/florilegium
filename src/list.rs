@@ -59,7 +59,7 @@ pub fn chapter(e: &Entry) -> String {
     chapter_titles(e).pop().unwrap_or_default()
 }
 
-fn flat(s: &str) -> String {
+pub(crate) fn flat(s: &str) -> String {
     s.split(['\t', '\n', '\r'])
         .filter(|p| !p.is_empty())
         .collect::<Vec<_>>()

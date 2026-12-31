@@ -7,9 +7,12 @@ const path = require("node:path");
 const { test } = require("node:test");
 
 class Plugin {}
+class Any {}
 const load = Module._load;
 Module._load = (name, ...rest) =>
-  name === "obsidian" ? { Plugin, PluginSettingTab: class {}, Setting: class {} } : load(name, ...rest);
+  name === "obsidian"
+    ? { Plugin, FuzzySuggestModal: Any, ItemView: Any, Keymap: {}, Notice: Any, PluginSettingTab: Any, Setting: Any }
+    : load(name, ...rest);
 const FlorilegiumPlugin = require("./main.js");
 
 /** The few element methods Obsidian adds that the plugin uses. */
@@ -24,20 +27,33 @@ class El {
   createDiv(options) {
     return this.createEl("div", options);
   }
+  createSpan(options) {
+    return this.createEl("span", options);
+  }
+  addEventListener(_, listener) {
+    this.click = () => listener({ preventDefault() {}, stopPropagation() {} });
+  }
+  /** Every element of a class, at any depth. */
+  all(cls) {
+    return [...(this.cls === cls ? [this] : []), ...this.children.flatMap((c) => c.all(cls))];
+  }
   empty() {
     this.children = [];
   }
-  /** Every piece of text drawn, as [class, text]. */
+  /** Every piece of text drawn, as [class, text]; a line of spans and links is one piece. */
   drawn() {
+    if (this.cls === "flor-source") return [[this.cls, this.children.map((c) => c.text).join("")]];
     return [...(this.text ? [[this.cls, this.text]] : []), ...this.children.flatMap((c) => c.drawn())];
   }
 }
 
+const ORCHARD = "11111111-2222-4333-8444-555555555555";
 const found = (id, extra = {}) => ({
   version: 1,
   queried: id,
   status: "found",
-  book: { title: "The Orchard Ledger" },
+  id,
+  book: { title: "The Orchard Ledger", calibre_uuid: ORCHARD },
   chapter: ["Part One", "Rings"],
   text: "The orchard keeps two ledgers",
   note: null,
@@ -59,11 +75,14 @@ async function draw(source, clippings, { exit = 0, stderr = "", settings = {} } 
       { mode: 0o755 },
     );
     const plugin = new FlorilegiumPlugin();
-    plugin.settings = { florPath: flor, archivePath: "/archive", ...settings };
+    plugin.settings = { florPath: flor, archivePath: "/archive", libraryPath: "", ...settings };
+    const shown = [];
+    plugin.showReferences = (id) => shown.push(id);
     const el = new El();
     await plugin.draw(source, el);
+    for (const action of el.all("flor-action")) action.click();
     const args = path.join(dir, "args");
-    return { drawn: el.drawn(), args: fs.existsSync(args) ? fs.readFileSync(args, "utf8").trim().split("\n") : null };
+    return { shown, drawn: el.drawn(), args: fs.existsSync(args) ? fs.readFileSync(args, "utf8").trim().split("\n") : null };
   } finally {
     fs.rmSync(dir, { recursive: true });
   }
@@ -78,12 +97,12 @@ test("draws the text, note, book and chapter of every cited highlight, from one 
   assert.deepEqual(args, ["resolve", "--archive", "/archive", "--json", "--", "-one", "two", "three"]);
   assert.deepEqual(drawn, [
     ["blockquote", "The orchard keeps two ledgers"],
-    ["flor-source", "The Orchard Ledger › Part One › Rings"],
+    ["flor-source", "The Orchard Ledger › Part One › Rings · cited in"],
     ["blockquote", "The orchard keeps two ledgers"],
     ["flor-note", "Two books, one tree"],
-    ["flor-source", "The Orchard Ledger › Part One › Rings"],
+    ["flor-source", "The Orchard Ledger › Part One › Rings · cited in"],
     ["blockquote", "The orchard keeps two ledgers"],
-    ["flor-source", "The Orchard Ledger"],
+    ["flor-source", "The Orchard Ledger · cited in"],
   ]);
 });
 
@@ -117,4 +136,49 @@ test("when flor can't answer, the block shows why and what it cites", async () =
   assert.match(await problem("a", [], { settings: { florPath: "/no/such/flor" } }), /ENOENT/);
   assert.match(await problem("a", [], { settings: { archivePath: "" } }), /settings/);
   assert.match(await problem("a", [found("a", { version: 2 })]), /version/);
+});
+
+test("a drawn highlight leads to the notes that refer to its source, and to it", async () => {
+  const { shown } = await draw("old\nb", [
+    found("old", { id: "new" }),
+    found("b", { book: { title: "The Orchard Ledger", calibre_uuid: null } }),
+  ]);
+  assert.deepEqual(shown, [ORCHARD, "new", "b"]);
+});
+
+test("only a click on a link to a source is caught, and only while the plugin is on", () => {
+  const plugin = new FlorilegiumPlugin();
+  const [shown, opened, cleanups] = [[], [], []];
+  plugin.showReferences = (id) => shown.push(id);
+  plugin.register = (cleanup) => cleanups.push(cleanup);
+  const open = (...args) => opened.push(args);
+  const win = { open };
+  plugin.catchLinks(win);
+  win.open(`flor:source/${ORCHARD.toUpperCase()}`, "_blank");
+  win.open("https://example.org", "_blank");
+  win.open("flor:source/nonsense");
+  assert.deepEqual(shown, [ORCHARD]);
+  assert.deepEqual(opened, [["https://example.org", "_blank"], ["flor:source/nonsense"]]);
+
+  // Another plugin may have wrapped it since, and keeps calling ours.
+  const ours = win.open;
+  cleanups.forEach((c) => c());
+  assert.equal(win.open, open);
+  ours(`flor:source/${ORCHARD}`);
+  assert.equal(shown.length, 1);
+});
+
+test("the panel shows a line around its link, with links reduced to their text", () => {
+  const { aroundLink } = FlorilegiumPlugin;
+  const link = `[Trees \\[2nd ed.\\]](flor:source/${ORCHARD})`;
+  assert.deepEqual(aroundLink(`See ${link} and [a page](https://example.org).`, ORCHARD), [
+    "See ",
+    "Trees [2nd ed.]",
+    " and a page.",
+  ]);
+  const [before, , after] = aroundLink("a".repeat(500) + link + "b".repeat(500), ORCHARD);
+  assert.equal(before, `…${"a".repeat(120)}`);
+  assert.equal(after, `${"b".repeat(120)}…`);
+  // Not a Markdown link, such as one in a note's properties.
+  assert.deepEqual(aroundLink(`source: flor:source/${ORCHARD}`, ORCHARD), [`source: flor:source/${ORCHARD}`, "", ""]);
 });

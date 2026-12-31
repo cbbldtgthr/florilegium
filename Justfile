@@ -99,6 +99,21 @@ check:
 resolve id *args:
     cargo run --quiet -- resolve "$@"
 
+# List every source in calibre, or look up IDs; add `--json` for the versioned shape other tools read
+[positional-arguments]
+sources *args:
+    cargo run --quiet -- sources "$@"
+
+# Fuzzy-find a source with fzf; prints and copies a Markdown link that cites it
+[positional-arguments]
+find-source *query:
+    ./just_scripts/find_source.sh "$@"
+
+# Find the notes that refer to a source or a highlight, by ID (notes: $FLOR_NOTES); add `--json`
+[positional-arguments]
+references id *args:
+    cargo run --quiet -- references "$@"
+
 # Dev-only: regenerate a real library's EPUB highlight CFIs from their text and compare with calibre's
 cfi-selfcheck library=env("FLOR_CALIBRE_LIBRARY", ""):
     cargo run --quiet --release --example cfi_selfcheck -- "{{library}}"
