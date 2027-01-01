@@ -96,10 +96,20 @@ Needs the item above, since a source's record is what names its authors.
 - Kindle files write "Penn, Mara" where calibre has "Mara Penn".
 - The author records can't be `.json` files beside the books, since each is read as one.
 
-A video's authors are the channel or channels that published it, as YouTube lists them,
-whoever speaks in it. calibre's author is now sometimes the speaker, and nothing says
-which, so those need correcting from the video's page first. Still to decide: is a channel
-named after a person the same author as that person, who may also have written books?
+By default, a video's authors are the channel or channels that published it, as YouTube
+lists them, whoever speaks in it. More can be added by hand: someone whose books are in
+the library and who speaks in a video on another channel can be an author of that video
+too, under the same ID as for the books. An author added by hand stays when the channels
+are read again. Still to decide: is a channel named after a person the same author as that
+person?
+
+### Correct videos that have the speaker as author
+calibre's author for a video is now sometimes the speaker instead of the channel, and
+nothing says which. Make the channel or channels from the video's page its authors. The
+speaker stays one only where the user wants that, so show those videos and ask. Who speaks
+belongs in the transcript, as speaker labels, so make sure a transcript has those before a
+speaker is taken off, or the name is lost. Do this before authors get IDs, so that no
+speaker gets one just for that.
 
 ---
 
