@@ -113,6 +113,58 @@ speaker gets one just for that.
 
 ---
 
+## Browsing highlights
+
+### A web app to browse highlights and what was written about them
+A note on a highlight is made in the moment, while reading, to be processed later.
+Processing means going through highlights and notes, and writing about the chosen ones in a
+folder of Markdown notes: a summary, or a note of its own that takes the thought further.
+The app is where the user reads, chooses, and sees what they already did with a highlight.
+The writing and thinking stay in the notes, with their links and git history.
+
+What it does:
+
+1. **Browse** every highlight with its note, by book, in the order of the book and under
+   its chapter headings.
+2. **Copy** a highlight's `flor` block with a click on it or its note, ready to paste.
+3. **Show the links back.** At each highlight, which notes cite it, with the text around
+   the citation. This is the key part: a thought written down elsewhere shows up again
+   beside what led to it, so the user doesn't forget that the link exists. Links to the
+   whole source belong with the book.
+
+Together, 1 and 3 can show what is left to process: highlights with a note that nothing
+cites yet. That is a suggestion, not a request.
+
+What `flor` still needs for it:
+
+- `highlights` lists oldest first and gives no position. It needs the order of the book:
+  from the EPUB anchor, or else the Kindle location, the page or the offset in the indexed
+  text. These scales can't be mixed without care, and some highlights have none, so decide
+  where those go. It leaves out notes attached to no highlight, which the app should show.
+- `references` searches the notes for one ID per run. The app needs every reference in one
+  pass. Old IDs must lead to the current highlight, as they do now.
+- The app should use the same JSON as other tools, with no second way to read the archive.
+
+Decided against:
+
+- **Creating files in the notes**, with everything from a book or one per chapter. Only
+  what the user chooses goes there.
+- **A date for a note, or a list of dated notes on a highlight.** A note is metadata on
+  its highlight. A thought that develops over time belongs in the notes, where git keeps
+  its history.
+
+To settle first:
+
+- Does the app only read, or can it also change a note, as `flor note` does?
+- Does it only run locally? It shows private notes and passages from books, so assume so:
+  reachable from this computer only, and nothing sent elsewhere.
+
+Later: filter by a shorthand for notes made while reading, such as "a heuristic" or
+"refers to another book", once there is one. Whether AI helps with processing is open and
+doesn't change the design.
+
+---
+
 ## Reading statistics
 
 ### Tell a missed import from a quiet period
