@@ -219,6 +219,7 @@ like any other:
 - `source` is the ID `flor sources` gives.
 - `text` has to be in the source word for word. Only spacing and the style of quote
   marks and dashes may differ, and the archive keeps the source's own words.
+  A quote can run across a page of a PDF, without the page number.
 - `date` is a day or a full timestamp. It can't be left out: give `null` if you don't
   know it. A day is kept as noon in the archive's time zone.
 - `note` is optional and follows the rules above.

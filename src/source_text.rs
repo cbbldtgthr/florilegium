@@ -48,12 +48,23 @@ pub enum Check {
 /// How alike a passage must be to be worth showing as the closest one.
 const CLOSE: f64 = 0.6;
 
+/// How to read a format.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Reading {
+    /// The EPUB itself.
+    Epub,
+    Indexed,
+    /// The same without a PDF's page numbers, for a quote that crosses a page.
+    /// Only after the text as it is, as a list can look like page numbers.
+    Unnumbered,
+}
+
 /// A library's texts, each read once.
 pub struct SourceTexts<'a> {
     library: &'a Library,
     epubs: BTreeMap<i64, Option<BookText>>,
-    indexed: BTreeMap<(i64, String), Option<BookText>>,
-    pdfs: BTreeMap<i64, Option<BookText>>,
+    indexed: BTreeMap<(i64, String, Reading), Option<BookText>>,
+    pdfs: BTreeMap<(i64, Reading), Option<BookText>>,
 }
 
 impl SourceTexts<'_> {
@@ -79,19 +90,25 @@ impl SourceTexts<'_> {
         // An EPUB comes round again as indexed text, where a passage that runs
         // from one chapter into the next is whole.
         let epub = book.formats.keys().filter(|f| *f == WRITABLE_FORMAT);
+        let pdf = book.formats.keys().filter(|f| *f == "PDF");
         let formats = epub
-            .map(|f| (f, true))
-            .chain(epub_first(book).map(|f| (f, false)));
-        for (format, itself) in formats {
+            .map(|f| (f, Reading::Epub))
+            .chain(epub_first(book).map(|f| (f, Reading::Indexed)))
+            .chain(pdf.map(|f| (f, Reading::Unnumbered)));
+        for (format, reading) in formats {
+            let itself = reading == Reading::Epub;
             let body = if itself {
                 let file = self.library.root.join(&book.formats[format]);
                 self.epubs
                     .entry(book.id)
                     .or_insert_with(|| BookText::open(&file).ok())
             } else {
-                let key = (book.id, format.clone());
+                let key = (book.id, format.clone(), reading);
                 if !self.indexed.contains_key(&key) {
-                    let text = self.library.indexed_text(book.id, format)?;
+                    let mut text = self.library.indexed_text(book.id, format)?;
+                    if reading == Reading::Unnumbered {
+                        text = text.map(|t| without_page_numbers(&t));
+                    }
                     self.indexed
                         .insert(key.clone(), text.map(|t| BookText::plain(&t)));
                 }
@@ -108,7 +125,7 @@ impl SourceTexts<'_> {
                     let words = body.words(hit);
                     let offset = (!itself).then(|| body.raw_offset(hit));
                     let page = if format == "PDF" {
-                        self.pdf_page(book, text, context)
+                        self.pdf_page(book, reading, text, context)
                     } else {
                         None
                     };
@@ -144,14 +161,21 @@ impl SourceTexts<'_> {
     fn pdf_page(
         &mut self,
         book: &CalibreBook,
+        reading: Reading,
         text: &str,
         context: Option<&Context>,
     ) -> Option<u32> {
         let file = self.library.root.join(book.formats.get("PDF")?);
         let body = self
             .pdfs
-            .entry(book.id)
-            .or_insert_with(|| pdf_text(&file).map(|t| BookText::plain(&t)))
+            .entry((book.id, reading))
+            .or_insert_with(|| {
+                let text = pdf_text(&file)?;
+                Some(BookText::plain(&match reading {
+                    Reading::Unnumbered => without_page_numbers(&text),
+                    _ => text,
+                }))
+            })
             .as_ref()?;
         let (hit, occurrences) = place(body, text, context).ok()?;
         // Pages end in a form feed.
@@ -187,6 +211,34 @@ fn place(
         Located::Approximate(hit, similarity) => Err(Some((hit, similarity))),
         Located::NotFound { .. } => Err(None),
     }
+}
+
+/// A PDF's text with spaces for its page numbers, which land in the middle of a
+/// sentence that crosses a page. One is alone on its line, and counts on from the
+/// one before or to the one after; any other number stays.
+fn without_page_numbers(text: &str) -> String {
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    let number = |line: &str| {
+        let t = line.trim();
+        let digits = !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit());
+        digits.then(|| t.parse::<u32>().ok())?
+    };
+    let numbers: Vec<(usize, u32)> = lines
+        .iter()
+        .enumerate()
+        .filter_map(|(i, line)| Some((i, number(line)?)))
+        .collect();
+    let mut out: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
+    for pair in numbers.windows(2) {
+        let [(a, first), (b, second)] = [pair[0], pair[1]];
+        if first.checked_add(1) == Some(second) {
+            for i in [a, b] {
+                // As long as before, so that places in the text stay right.
+                out[i] = lines[i].replace(|c: char| c.is_ascii_digit(), " ");
+            }
+        }
+    }
+    out.concat()
 }
 
 /// A PDF's text, with a form feed after each page.

@@ -499,6 +499,40 @@ fn a_quote_from_a_pdf_has_its_page() {
     );
 }
 
+#[test]
+fn a_quote_can_cross_a_page_of_a_pdf() {
+    let w = World::new();
+    w.db()
+        .execute_batch(&format!(
+            "INSERT INTO books VALUES (10, 'Two Pages', 'scan', '{SCAN}'); INSERT INTO data VALUES (3, 10, 'PDF', 'two');"
+        ))
+        .unwrap();
+    let text = "A first page.\n5\n\nMost pears are picked, but some\n6\n\nfall on their own. We counted\n40\nof them.\n7\n";
+    w.index(10, "PDF", text);
+    let add = |text: &str| w.add(json!({"source": SCAN, "text": text, "date": null}));
+    let r = add("but some fall on their own.");
+    assert_eq!(r.status, "created");
+    let archive = Archive::load(&w.archive()).unwrap();
+    let mut entries = archive.books.iter().flat_map(|b| &b.data.entries);
+    let e = entries.find(|e| Some(&e.id) == r.id.as_ref()).unwrap();
+    assert_eq!(e.text.as_deref(), Some("but some fall on their own."));
+    let offset = e.found_in.as_ref().unwrap().offset;
+    assert_eq!(offset, text.find("but some"));
+    // A number that is part of the sentence still counts.
+    assert_eq!(add("We counted of them.").reason, Some("not-found"));
+    assert_eq!(add("We counted 40 of them.").status, "created");
+    // And so does one in a list, which looks like page numbers.
+    let text = "Three rules:\n1\nPrune late.\n2\nWater early.\n3\nWait.";
+    w.db()
+        .execute_batch(&format!(
+            "INSERT INTO books VALUES (11, 'Rules', 'rules', '{NOWHERE}'); INSERT INTO data VALUES (4, 11, 'PDF', 'r');"
+        ))
+        .unwrap();
+    w.index(11, "PDF", text);
+    let r = w.add(json!({"source": NOWHERE, "text": "Prune late. 2 Water early.", "date": null}));
+    assert_eq!(r.status, "created");
+}
+
 /// A PDF with one line of text on each page.
 fn pdf(pages: &[&str]) -> String {
     let kids: String = (0..pages.len())
