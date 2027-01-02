@@ -57,6 +57,8 @@ pub struct BrowseBook {
     pub book: BookRef,
     /// In the order of the book; those without a known place come last.
     pub entries: Vec<BrowseEntry>,
+    /// Shows it in calibre; null if calibre doesn't have it or wasn't asked.
+    pub open: Option<String>,
     /// The notes about the source, in its order.
     pub notes: Vec<SourceNote>,
     /// Links to the source as a whole, also those that make a note one of `notes`.
@@ -77,6 +79,9 @@ pub struct BrowseEntry {
     pub note: Option<String>,
     /// Whether its place in the book is known.
     pub placed: bool,
+    /// Opens calibre's viewer there, or at the start if its place isn't known;
+    /// null if calibre doesn't have the book or wasn't asked.
+    pub open: Option<String>,
     /// The line that cites it in a `flor` block.
     pub citation: String,
     /// Where it is cited, by file and line.
@@ -84,7 +89,7 @@ pub struct BrowseEntry {
 }
 
 /// Gather what the page shows. `made` is the time it is made at. Without a
-/// `library`, a source that is only in calibre is left out.
+/// `library`, nothing links to calibre, and a source only calibre has is left out.
 pub fn browse(
     dir: &Path,
     notes: Option<&Path>,
@@ -98,6 +103,10 @@ pub fn browse(
         Some(notes) => all_references(notes, &archive)?,
         None => AllReferences::default(),
     };
+    let sources = match library {
+        Some(library) => Some(Sources::of(&archive, Some(library), None)?),
+        None => None,
+    };
     let mut books = Vec::new();
     for b in &archive.books {
         let live = b.data.entries.iter().filter(|e| !e.deleted);
@@ -108,6 +117,7 @@ pub fn browse(
             continue;
         }
         let title = flat(b.data.book.cited_as());
+        let source = sources.as_ref().map(|s| s.lookup(&b.data.book.id));
         let mut entry = |e: &Entry, placed: bool| -> Result<BrowseEntry, String> {
             let day = period.covers(e)?.flatten().map(|(_, day)| day.to_string());
             Ok(BrowseEntry {
@@ -118,6 +128,7 @@ pub fn browse(
                 text: e.text.clone(),
                 note: e.note.clone(),
                 placed,
+                open: source.as_ref().and_then(|s| s.open_at(e)),
                 citation: format!("{} {title}", e.id),
                 references: refs.highlights.remove(&e.id).unwrap_or_default(),
             })
@@ -133,13 +144,13 @@ pub fn browse(
         books.push(BrowseBook {
             book: BookRef::of(b),
             entries,
+            open: source.and_then(|s| s.open),
             notes: refs.notes.remove(&b.data.book.id).unwrap_or_default(),
             references: linked,
         });
     }
     // What is left links to sources without a file in the archive.
-    if let Some(library) = library.filter(|_| !refs.sources.is_empty()) {
-        let sources = Sources::of(&archive, Some(library), None)?;
+    if let Some(sources) = sources {
         for (id, references) in refs.sources {
             let s = sources.lookup(&id);
             let (Some(own), Some(title)) = (s.id, s.title) else {
@@ -155,6 +166,7 @@ pub fn browse(
                     calibre_uuid: s.calibre_uuid,
                 },
                 entries: Vec::new(),
+                open: s.open,
                 notes: refs.notes.remove(&id).unwrap_or_default(),
                 references,
             });

@@ -291,8 +291,13 @@ function start() {
   function copyButton(text, what) {
     const icon = $("copy-icon").content.cloneNode(true);
     const label = `Copy ${what.toLowerCase()}`;
-    return el("button", { type: "button", class: "copy", title: label, "aria-label": label, onclick: () => copy(text, what) }, icon);
+    return el("button", { type: "button", class: "icon", title: label, "aria-label": label, onclick: () => copy(text, what) }, icon);
   }
+
+  /** A small icon that opens the book in calibre; nothing if calibre doesn't have it. */
+  const openLink = (href, label) =>
+    href && el("a", { href, class: "icon", title: label, "aria-label": label }, $("open-icon").content.cloneNode(true));
+  const openHere = ({ open }) => openLink(open, open?.includes("open_at=") ? "Open the book here, in calibre" : "Open the book in calibre");
 
   const quote = (text) => el("blockquote", { class: "text" }, text);
 
@@ -304,7 +309,10 @@ function start() {
       const cited = children.map((line) => {
         const entry = entryOf.get(line.split(/\s/)[0]);
         if (!entry) return el("p", { class: "unknown" }, line);
-        return entry.text ? quote(entry.text) : el("p", {}, entry.note);
+        const passage = entry.text ? quote(entry.text) : el("p", {}, entry.note);
+        const open = openHere(entry);
+        if (open) passage.append(" ", open);
+        return passage;
       });
       return el("div", {}, ...cited);
     }
@@ -312,7 +320,7 @@ function start() {
       const book = bookOf.get(props.href.match(/^flor:source\/([0-9a-f-]{36})$/i)?.[1].toLowerCase());
       if (book) return el("a", { href: `#${book.id}` }, ...(children.length ? children.map(build) : [book.short_title ?? book.title]));
       // Nothing else may be opened, least of all a script.
-      if (!/^(https?|mailto|obsidian):/i.test(props.href)) return el("span", {}, ...children.map(build));
+      if (!/^(https?|mailto|obsidian|calibre):/i.test(props.href)) return el("span", {}, ...children.map(build));
     }
     return el(tag, props, ...children.map(build));
   }
@@ -375,7 +383,7 @@ function start() {
         { class: "meta" },
         el("span", {}, entry.day ?? "No date"),
         entry.type === "note" ? el("span", {}, "Note without a highlight") : null,
-        copyButton(block(entry), "Citation"),
+        el("span", { class: "icons" }, copyButton(block(entry), "Citation"), openHere(entry)),
       ),
       drawCiting(entry.references),
     );
@@ -392,7 +400,7 @@ function start() {
     return el(
       "header",
       { class: "book" },
-      el("h1", {}, book.title, " ", copyButton(sourceLink(book), "Link to this source")),
+      el("h1", {}, book.title, " ", copyButton(sourceLink(book), "Link to this source"), openLink(book.open, "Show in calibre")),
       el("p", { class: "by" }, facts.filter(Boolean).join(" · ")),
     );
   }

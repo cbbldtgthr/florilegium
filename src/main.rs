@@ -230,8 +230,8 @@ enum Command {
         /// The folder of Markdown notes to search for citations
         #[arg(long, env = "FLOR_NOTES")]
         notes: Option<PathBuf>,
-        /// calibre library root, to show sources that have notes but no
-        /// highlights; defaults to [calibre] library in config.toml
+        /// calibre library root, to open books from the page and show those
+        /// that have notes but no highlights; defaults to [calibre] library in config.toml
         #[arg(long, env = "FLOR_CALIBRE_LIBRARY")]
         library: Option<PathBuf>,
         /// The file to make [default: florilegium/browse.html in

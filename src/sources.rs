@@ -14,7 +14,7 @@ use std::path::Path;
 use serde::Serialize;
 use uuid::Uuid;
 
-use crate::archive::{Archive, Book, EntryType};
+use crate::archive::{Archive, Book, Entry, EntryType};
 use crate::calibre::db::{CalibreBook, Library};
 use crate::identifiers::web_address;
 use crate::list::flat;
@@ -239,6 +239,35 @@ fn source(own: Option<&Book>, calibre: Option<&CalibreBook>) -> Source {
 }
 
 impl Source {
+    /// Opens the book in calibre's viewer where an entry is, or at its start if
+    /// the place isn't known. `None` if calibre has no format of it to open.
+    pub fn open_at(&self, e: &Entry) -> Option<String> {
+        let has = |format: &str| self.formats.iter().any(|f| f == format);
+        let view = self.open.as_ref()?.replacen("show-book", "view-book", 1);
+        let place = e.calibre.iter().find_map(|(format, anchor)| {
+            let spine = anchor.get("spine_index")?.as_u64()?;
+            let cfi = anchor.get("start_cfi")?.as_str()?;
+            // calibre counts a book's files in steps of two, from 2.
+            let at = format!("epubcfi(/{}{cfi})", 2 * (spine + 1));
+            has(format).then_some((format.as_str(), at))
+        });
+        if let Some((format, at)) = place {
+            return Some(format!("{view}/{format}?open_at={}", encoded(&at)));
+        }
+        let found = e.found_in.as_ref().map(|f| f.format.as_str());
+        let format = found
+            .filter(|f| has(f))
+            .or(self.formats.first().map(String::as_str))?;
+        // The viewer can search for a passage known to be in this text. A PDF opens
+        // better in the program the user chose for it, which takes no place.
+        let words = e.text.as_deref().map(opening).unwrap_or_default();
+        if found == Some(format) && format != "PDF" && !words.is_empty() {
+            let at = encoded(&format!("search:{words}"));
+            return Some(format!("{view}/{format}?open_at={at}"));
+        }
+        Some(format!("{view}/{format}"))
+    }
+
     /// One line for searching and picking: ID, title, authors, link, short title
     /// and kind, separated by tabs.
     pub fn line(&self) -> String {
@@ -253,6 +282,39 @@ impl Source {
         .map(flat)
         .join("\t")
     }
+}
+
+/// The first words of a passage, enough to find it by. They end before any sign
+/// that calibre reads as part of the link, as it decodes a link twice.
+fn opening(text: &str) -> String {
+    let line = text
+        .trim()
+        .split(['\n', '%', '&', '+', ';', '#', '='])
+        .next();
+    let mut out = String::new();
+    for word in line.unwrap_or("").split_whitespace() {
+        if out.len() + word.len() > 60 && !out.is_empty() {
+            break;
+        }
+        if !out.is_empty() {
+            out.push(' ');
+        }
+        out.push_str(word);
+    }
+    out
+}
+
+/// A value for a link's query.
+fn encoded(value: &str) -> String {
+    let mut out = String::new();
+    for b in value.bytes() {
+        if b.is_ascii_alphanumeric() || b"-_.~/:".contains(&b) {
+            out.push(char::from(b));
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
 }
 
 pub fn is_source_id(id: &str) -> bool {
@@ -299,6 +361,37 @@ mod tests {
             show_in_calibre("Bücher", 7),
             "calibre://show-book/_hex_-42c3bc63686572/7"
         );
+    }
+
+    #[test]
+    fn a_highlight_opens_where_calibre_can_find_it() {
+        let open = |formats: &[&str], calibre: serde_json::Value, found: Option<&str>| {
+            let mut s = source(None, None);
+            s.formats = formats.iter().map(|f| f.to_string()).collect();
+            s.open = Some(show_in_calibre("My Library", 7));
+            let found = found.map(|f| serde_json::json!({"format": f, "offset": 3}));
+            let entry = serde_json::json!({"id": "x", "aliases": [], "type": "highlight",
+                "text": "Pears don't fall far, and 100% of them fall", "note": null, "created": null,
+                "deleted": false, "sources": [], "kindle": null, "calibre": calibre, "found_in": found});
+            let url = s.open_at(&serde_json::from_value(entry).unwrap())?;
+            let at = url.strip_prefix("calibre://view-book/My_Library/7/");
+            Some(at.unwrap().to_string())
+        };
+        let anchor = serde_json::json!({"EPUB": {"spine_index": 6, "start_cfi": "/2/4[a b]/1:5"}});
+        let none = serde_json::json!({});
+        let is = |url: Option<String>, expected: &str| assert_eq!(url.as_deref(), Some(expected));
+        is(
+            open(&["AZW3", "EPUB"], anchor.clone(), None),
+            "EPUB?open_at=epubcfi%28/14/2/4%5Ba%20b%5D/1:5%29",
+        );
+        // calibre no longer has the format the place is in.
+        is(open(&["MOBI"], anchor.clone(), None), "MOBI");
+        is(
+            open(&["HTMLZ"], none.clone(), Some("HTMLZ")),
+            "HTMLZ?open_at=search:Pears%20don%27t%20fall%20far%2C%20and%20100",
+        );
+        is(open(&["PDF"], none, Some("PDF")), "PDF");
+        assert_eq!(open(&[], anchor, None), None);
     }
 
     #[test]

@@ -461,6 +461,11 @@ flor browse --notes /path/to/notes --open
 - What a source says is quoted in italics. Your own words are in plain text.
 - The copy icon by a highlight copies the `flor` block that cites it. The one by the title
   copies a link to the whole source, `[](flor:source/ID)`, for you to put your text in.
+- The book icon by a highlight opens the book in calibre's viewer at that place, and the
+  one by the title shows the source in calibre. A highlight whose place isn't known opens
+  the book without one.
+  calibre's links name a library only by its folder, so they can open the wrong one if it
+  knows two whose folders have the same name.
 - A note about a source can be read in full above its highlights. That is any note with
   the source in its front matter:
 
