@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+{{mark}}
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- Nothing may be loaded from or sent to anywhere. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>Highlights</title>
+<style>
+{{style}}
+</style>
+</head>
+<body>
+<aside>
+  <label class="field">
+    <span class="hidden">Find a source by title or author</span>
+    <input id="source" type="search" placeholder="Find a source" autocomplete="off" spellcheck="false">
+  </label>
+  <nav id="books" aria-label="Sources"></nav>
+  <p id="made"></p>
+</aside>
+<div id="tools">
+  <label class="field">
+    <span class="hidden">Search the text of all highlights and notes</span>
+    <input id="search" type="search" placeholder="Search all highlights and notes" autocomplete="off" spellcheck="false">
+  </label>
+  <div id="filters" role="group" aria-label="Show"></div>
+</div>
+<main id="main" tabindex="-1"></main>
+<nav id="contents" aria-label="On this page"></nav>
+<div id="said" role="status" aria-live="polite"></div>
+<noscript>This page needs JavaScript to show your highlights.</noscript>
+<script type="application/json" id="data">{{data}}</script>
+<script>
+{{script}}
+</script>
+</body>
+</html>

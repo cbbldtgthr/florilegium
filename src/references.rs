@@ -7,7 +7,7 @@
 //! [`References`] is a public shape other tools integrate against, versioned
 //! the way [`crate::resolve::Clipping`] is.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -68,6 +68,53 @@ struct Wanted {
     highlights: HashSet<String>,
 }
 
+/// Every reference in a folder of notes, by what it refers to.
+#[derive(Debug, Default)]
+pub struct AllReferences {
+    /// By the highlight's current ID, also where a note has an old one.
+    pub highlights: HashMap<String, Vec<Reference>>,
+    /// By the source's ID, in lower case. Only links to the source itself.
+    pub sources: HashMap<String, Vec<Reference>>,
+}
+
+/// Every place in the Markdown files under `notes` that refers to a highlight
+/// in the archive or to any source, in one pass.
+pub fn all_references(notes: &Path, archive: &Archive) -> Result<AllReferences, String> {
+    let mut current: HashMap<&str, &str> = HashMap::new();
+    for e in archive.books.iter().flat_map(|b| &b.data.entries) {
+        for id in std::iter::once(&e.id).chain(&e.aliases) {
+            current.insert(id, &e.id);
+        }
+    }
+    let mut out = AllReferences::default();
+    let mut found = Vec::new();
+    for (name, note) in read_notes(notes)? {
+        let finds = |part: Part, line: &str| match part {
+            Part::Citation => cited(line)
+                .filter(|id| current.contains_key(id))
+                .map(|id| (Kind::Highlight, id.to_string()))
+                .into_iter()
+                .collect(),
+            Part::Prose | Part::Frontmatter => linked_sources(line)
+                .into_iter()
+                .map(|id| (Kind::Source, id))
+                .collect(),
+            Part::Code => Vec::new(),
+        };
+        search(&note, &name, finds, &mut found);
+    }
+    for r in found {
+        match r.kind {
+            Kind::Highlight => {
+                let id = current[r.id.as_str()].to_string();
+                out.highlights.entry(id).or_default().push(r);
+            }
+            Kind::Source => out.sources.entry(r.id.clone()).or_default().push(r),
+        }
+    }
+    Ok(out)
+}
+
 /// Every place in the Markdown files under `notes` that refers to `id`, a
 /// source's or a highlight's. Without a `library`, a source without highlights
 /// is `unknown`.
@@ -118,10 +165,21 @@ pub fn references(
     };
 
     let mut found = Vec::new();
-    for file in markdown_files(notes)? {
-        let bytes = fs::read(&file).map_err(|e| format!("cannot read {}: {e}", file.display()))?;
-        let name = relative(&file, notes);
-        search(&String::from_utf8_lossy(&bytes), &name, &wanted, &mut found);
+    for (name, note) in read_notes(notes)? {
+        let finds = |part: Part, line: &str| match part {
+            Part::Citation => cited(line)
+                .filter(|id| wanted.highlights.contains(*id))
+                .map(|id| vec![(Kind::Highlight, id.to_string())])
+                .unwrap_or_default(),
+            Part::Prose | Part::Frontmatter => wanted
+                .source
+                .iter()
+                .filter(|id| linked_sources(line).contains(id))
+                .map(|id| (Kind::Source, id.clone()))
+                .collect(),
+            Part::Code => Vec::new(),
+        };
+        search(&note, &name, finds, &mut found);
     }
     Ok(References {
         version: REFERENCES_VERSION,
@@ -132,6 +190,19 @@ pub fn references(
         count: found.len(),
         references: found,
     })
+}
+
+/// Every note that can have a reference, as its name and its text.
+fn read_notes(dir: &Path) -> Result<Vec<(String, String)>, String> {
+    let mut out = Vec::new();
+    for file in markdown_files(dir)? {
+        let bytes = fs::read(&file).map_err(|e| format!("cannot read {}: {e}", file.display()))?;
+        let text = String::from_utf8_lossy(&bytes);
+        if text.contains("flor") {
+            out.push((relative(&file, dir), text.into_owned()));
+        }
+    }
+    Ok(out)
 }
 
 /// Every Markdown file under `dir`, sorted, without hidden files and folders
@@ -175,30 +246,19 @@ fn relative(file: &Path, notes: &Path) -> String {
         .join("/")
 }
 
-fn search(note: &str, file: &str, wanted: &Wanted, found: &mut Vec<Reference>) {
-    if !note.contains("flor") {
-        return;
-    }
+/// Collect what `finds` sees in each line, given the part of the note it is in.
+fn search(
+    note: &str,
+    file: &str,
+    finds: impl Fn(Part, &str) -> Vec<(Kind, String)>,
+    found: &mut Vec<Reference>,
+) {
     let lines: Vec<&str> = note.lines().collect();
     let parts = parts(&lines);
     let prose = |i: &usize| parts[*i] == Part::Prose && !lines[*i].trim().is_empty();
     let line_at = |i: usize| lines[i].trim().to_string();
     for (i, part) in parts.iter().enumerate() {
-        let hit = match part {
-            Part::Citation => unquote(lines[i])
-                .1
-                .split_whitespace()
-                .next()
-                .filter(|id| wanted.highlights.contains(*id))
-                .map(|id| (Kind::Highlight, id.to_string())),
-            Part::Prose | Part::Frontmatter => wanted
-                .source
-                .as_ref()
-                .filter(|id| links_to(lines[i], id))
-                .map(|id| (Kind::Source, id.clone())),
-            Part::Code => None,
-        };
-        if let Some((kind, id)) = hit {
+        for (kind, id) in finds(*part, lines[i]) {
             found.push(Reference {
                 file: file.to_string(),
                 line: i + 1,
@@ -210,6 +270,11 @@ fn search(note: &str, file: &str, wanted: &Wanted, found: &mut Vec<Reference>) {
             });
         }
     }
+}
+
+/// The ID a line in a `flor` block starts with.
+fn cited(line: &str) -> Option<&str> {
+    unquote(line).1.split_whitespace().next()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -293,14 +358,19 @@ fn fence(text: &str) -> Option<(char, usize, &str)> {
     Some((mark, length, info.split_whitespace().next().unwrap_or("")))
 }
 
-/// Whether a line links to the source, other than in inline code.
-fn links_to(line: &str, id: &str) -> bool {
+/// The sources a line links to, each once, other than in inline code.
+fn linked_sources(line: &str) -> Vec<String> {
     let line = without_code(line).to_ascii_lowercase();
-    line.match_indices(LINK_PREFIX).any(|(at, _)| {
-        line[at + LINK_PREFIX.len()..]
-            .strip_prefix(id)
-            .is_some_and(|rest| !rest.starts_with(|c: char| c.is_alphanumeric() || c == '-'))
-    })
+    let mut out: Vec<String> = Vec::new();
+    for (at, _) in line.match_indices(LINK_PREFIX) {
+        let rest = &line[at + LINK_PREFIX.len()..];
+        let end = rest.find(|c: char| !(c.is_alphanumeric() || c == '-'));
+        let id = &rest[..end.unwrap_or(rest.len())];
+        if is_source_id(id) && !out.iter().any(|o| o == id) {
+            out.push(id.to_string());
+        }
+    }
+    out
 }
 
 /// The line without its `code spans`.

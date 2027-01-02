@@ -379,6 +379,35 @@ flor resolve Q3xk9w2LmT7vPq1aZr5sYb --json
 non-zero if any ID did not resolve cleanly. How a clipping is displayed, as a
 quote, a link or Markdown, is up to the tool that asked.
 
+## Browsing your highlights
+
+`flor browse` makes a page to read your highlights in, and to see what you already
+wrote about them:
+
+```bash
+flor browse --notes /path/to/notes --open
+```
+
+- Highlights are listed by book, in the order of the book and under its chapters.
+- Click a highlight or its note to copy the `flor` block that cites it.
+- Below each highlight is every note that cites it, with the text around the citation.
+  A click opens the note, in Obsidian if the folder is a vault.
+- Find a source by title or author on the left. At the top, search the text of all
+  highlights and notes, or show only highlights with a note, those cited, or those whose
+  note isn't cited anywhere yet. The sources then show how many match.
+- The contents on the right list the chapters of what is shown, not of the whole book.
+
+It is a single HTML file, which opens without a server. It holds your highlights and parts
+of your notes, so it is made in your cache folder where only you can read it, and it
+neither loads nor sends anything. You can't change anything in it either. It shows how
+things were when you made it, so run the command again after an import or after writing.
+`--out FILE` puts it elsewhere, and `--json` prints what it shows for another program.
+Set `FLOR_NOTES` to leave out `--notes`.
+
+Some highlights only have a Kindle location, and others a place in the EPUB. They are
+ordered together through the highlights that have both. Where that isn't possible, they
+come last, under "Place in the book unknown".
+
 ## Charting your reading
 
 `flor stats` counts highlights per day and per book, and how many of them have a

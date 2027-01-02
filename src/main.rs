@@ -6,6 +6,7 @@ use clap::{Args, Parser, Subcommand};
 use jiff::civil::Date;
 
 use florilegium::add::{AddReport, add};
+use florilegium::browse;
 use florilegium::calibre::db::Library;
 use florilegium::check::check;
 use florilegium::config::Config;
@@ -212,6 +213,31 @@ enum Command {
         #[arg(long)]
         with_note: bool,
         /// One JSON object in a stable, versioned shape for other tools
+        #[arg(long)]
+        json: bool,
+    },
+    /// Make a page to read the highlights in: by book, in the order of the
+    /// book, with the notes that cite each one. It is one HTML file that holds
+    /// everything, sends nothing and changes nothing. Prints where it is
+    Browse {
+        /// Archive directory
+        #[arg(long, env = "FLOR_ARCHIVE")]
+        archive: PathBuf,
+        /// The folder of Markdown notes to search for citations
+        #[arg(long, env = "FLOR_NOTES")]
+        notes: Option<PathBuf>,
+        /// The file to make [default: florilegium/browse.html in
+        /// $XDG_CACHE_HOME or ~/.cache]
+        #[arg(long, value_name = "FILE", conflicts_with = "json")]
+        out: Option<PathBuf>,
+        /// Show it in the browser
+        #[arg(long, conflicts_with = "json")]
+        open: bool,
+        /// Settings file; defaults to config.toml in the archive, if present
+        #[arg(long)]
+        config: Option<PathBuf>,
+        /// Print what the page shows instead, as one JSON object in a stable,
+        /// versioned shape
         #[arg(long)]
         json: bool,
     },
@@ -494,6 +520,20 @@ fn main() -> ExitCode {
             with_note,
             json,
         } => run_highlights(&archive, &period, &book, with_note, json),
+        Command::Browse {
+            archive,
+            notes,
+            out,
+            open,
+            config,
+            json,
+        } => match run_browse(&archive, notes, out, open, config.as_deref(), json) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("{e}");
+                ExitCode::FAILURE
+            }
+        },
         Command::Check { archive } => run_check(&archive),
         Command::Resolve {
             ids,
@@ -980,6 +1020,46 @@ fn run_highlights(
     }
     println!("{} highlight(s)", h.count);
     ExitCode::SUCCESS
+}
+
+fn run_browse(
+    archive: &Path,
+    notes: Option<PathBuf>,
+    out: Option<PathBuf>,
+    open: bool,
+    config: Option<&Path>,
+    json: bool,
+) -> Result<(), String> {
+    let config = Config::load(config, archive)?;
+    let period = Period::new(&config.parse_config().timezone, None, None)?;
+    if notes.is_none() {
+        eprintln!(
+            "no notes folder given, so the page won't show what cites a highlight; pass --notes"
+        );
+    }
+    let found = browse::browse(archive, notes.as_deref(), &period, jiff::Timestamp::now())?;
+    if json {
+        println!(
+            "{}",
+            serde_json::to_string(&found).expect("browse serialises")
+        );
+        return Ok(());
+    }
+    let out = out.map_or_else(browse::default_path, Ok)?;
+    browse::write(&out, &browse::page(&found))?;
+    println!("{}", out.display());
+    if open {
+        let opener = if cfg!(target_os = "macos") {
+            "open"
+        } else {
+            "xdg-open"
+        };
+        let status = std::process::Command::new(opener).arg(&out).status();
+        if !status.is_ok_and(|s| s.success()) {
+            return Err(format!("{opener} couldn't show it; open the file yourself"));
+        }
+    }
+    Ok(())
 }
 
 fn run_check(archive: &Path) -> ExitCode {

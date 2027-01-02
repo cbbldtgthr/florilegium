@@ -1,5 +1,6 @@
 pub mod add;
 pub mod archive;
+pub mod browse;
 pub mod calibre;
 pub mod cfi;
 pub mod check;
@@ -15,6 +16,7 @@ pub mod merge;
 pub mod merge_books;
 pub mod norm;
 pub mod note;
+pub mod order;
 pub mod period;
 pub mod push;
 pub mod references;

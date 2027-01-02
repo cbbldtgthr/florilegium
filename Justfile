@@ -17,6 +17,10 @@ test:
 test-calibre:
     cargo test --workspace --all-targets -- --ignored
 
+# Test the page that `browse` makes (needs Node, not a browser)
+test-browse:
+    node --test src/browse/test.js
+
 # Test the Obsidian plugin (needs Node, not Obsidian)
 test-obsidian:
     node --test integrations/obsidian/test.js
@@ -98,6 +102,11 @@ check:
 [positional-arguments]
 resolve id *args:
     cargo run --quiet -- resolve "$@"
+
+# Make a page to read your highlights in, with the notes that cite them ($FLOR_NOTES), and show it in the browser
+[positional-arguments]
+browse *args:
+    cargo run --quiet --release -- browse --open "$@"
 
 # Add quotes no reader recorded, from FILE or standard input, one JSON object per line; add `--dry-run` or `--json`
 [positional-arguments]
