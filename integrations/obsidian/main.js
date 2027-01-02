@@ -1,7 +1,7 @@
 // Draws the highlights cited in a `flor` code block, one per line: the ID, then
 // the book's title or short title. Only the ID counts; the title is for people, and is checked.
-// A link to `flor:source/ID` cites a whole source; a click on it shows the source
-// and every note that refers to it in a side panel. Everything comes from running
+// A link to `flor:source/ID` or `flor:author/ID` cites a whole source or its author; a
+// click on it shows that, and every note that refers to it, in a side panel. Everything comes from running
 // `flor`; the archive and the calibre library are never read here.
 
 const { execFile } = require("child_process");
@@ -9,7 +9,7 @@ const { homedir } = require("os");
 const { FuzzySuggestModal, ItemView, Keymap, Notice, Plugin, PluginSettingTab, Setting } = require("obsidian");
 
 const DEFAULT_SETTINGS = { florPath: "~/.cargo/bin/flor", archivePath: "", libraryPath: "" };
-/** The version of flor's JSON shapes this plugin reads; the same for all three. */
+/** The version of flor's JSON shapes this plugin reads; the same for all of them. */
 const JSON_VERSION = 1;
 const PANEL = "florilegium-references";
 
@@ -45,9 +45,9 @@ function problemWith({ id, title }, clipping) {
   }
 }
 
-/** The ID in a link to a whole source, or null for any other link. */
-function sourceIn(url) {
-  return String(url).match(/^flor:source\/([0-9a-f-]{36})$/i)?.[1].toLowerCase() ?? null;
+/** The ID in a link to a whole source or an author, or null for any other link. */
+function linkedIn(url) {
+  return String(url).match(/^flor:(?:source|author)\/([0-9a-f-]{36})$/i)?.[1].toLowerCase() ?? null;
 }
 
 const LEAD = 120;
@@ -56,9 +56,9 @@ const unescape = (text) => text.replace(/\\(.)/g, "$1");
 const withoutLinks = (text) => text.replace(/!?\[((?:\\.|[^\]\\])*)\]\([^()\s]*\)/g, (_, title) => unescape(title));
 const shorten = (text) => (text.length > 2 * LEAD ? `${text.slice(0, 2 * LEAD)}…` : text);
 
-/** A line cut down to what surrounds its link to a source: `[before, title, after]`. */
+/** A line cut down to what surrounds its link to a source or author: `[before, title, after]`. */
 function aroundLink(line, id) {
-  const link = new RegExp(`\\[((?:\\\\.|[^\\]\\\\])*)\\]\\(<?flor:source/${id}[^)]*\\)`, "i").exec(line);
+  const link = new RegExp(`\\[((?:\\\\.|[^\\]\\\\])*)\\]\\(<?flor:(?:source|author)/${id}[^)]*\\)`, "i").exec(line);
   if (!link) return [shorten(withoutLinks(line)), "", ""];
   const before = withoutLinks(line.slice(0, link.index));
   const after = withoutLinks(line.slice(link.index + link[0].length));
@@ -79,8 +79,8 @@ class FlorilegiumPlugin extends Plugin {
     this.registerEvent(this.app.workspace.on("window-open", (_, win) => this.catchLinks(win)));
     this.addCommand({
       id: "show-references",
-      name: "Show notes that refer to a source",
-      callback: () => this.pickSource(),
+      name: "Show notes that refer to a source or author",
+      callback: () => this.pick(),
     });
   }
 
@@ -89,7 +89,7 @@ class FlorilegiumPlugin extends Plugin {
     const open = win.open;
     let on = true;
     const caught = (url, ...rest) => {
-      const id = on && sourceIn(url);
+      const id = on && linkedIn(url);
       if (!id) return open.call(win, url, ...rest);
       this.showReferences(id);
       return null;
@@ -101,15 +101,16 @@ class FlorilegiumPlugin extends Plugin {
     });
   }
 
-  async pickSource() {
+  async pick() {
     try {
-      new SourcePicker(this, await this.sources()).open();
+      const [sources, authors] = await Promise.all([this.sources(), this.authors()]);
+      new Picker(this, [...sources, ...authors]).open();
     } catch (e) {
       new Notice(e.message);
     }
   }
 
-  /** Shows what refers to a source or a highlight, in the side panel. */
+  /** Shows what refers to a source, an author or a highlight, in the side panel. */
   async showReferences(id) {
     const { workspace } = this.app;
     const leaf = workspace.getLeavesOfType(PANEL)[0] ?? workspace.getRightLeaf(false);
@@ -167,6 +168,11 @@ class FlorilegiumPlugin extends Plugin {
     return this.read("sources", [...this.library(), "--", ...ids], ids.length);
   }
 
+  /** The same for authors. */
+  async authors(ids = []) {
+    return this.read("authors", [...this.library(), "--", ...ids], ids.length);
+  }
+
   async references(id) {
     const notes = this.app.vault.adapter.getBasePath();
     return (await this.read("references", [...this.library(), "--notes", notes, "--", id], 1))[0];
@@ -210,7 +216,7 @@ class FlorilegiumPlugin extends Plugin {
   }
 }
 
-/** A source or a highlight, and every place in the vault that refers to it. */
+/** A source, an author or a highlight, and every place in the vault that refers to it. */
 class ReferencesPanel extends ItemView {
   constructor(leaf, plugin) {
     super(leaf);
@@ -251,13 +257,18 @@ class ReferencesPanel extends ItemView {
     el.addClass("flor-panel");
     if (!id) {
       el.empty();
-      el.createEl("p", { text: "Click a link to a source, or run “Show notes that refer to a source”." });
+      el.createEl("p", { text: "Click a link to a source or author, or run “Show notes that refer to a source or author”." });
       return;
     }
     try {
       const found = await plugin.references(id);
       const isSource = found.kind === "source";
-      const about = isSource ? await plugin.sources([id]).catch(() => []) : await plugin.resolve([id]);
+      const isAuthor = found.kind === "author";
+      const about = isAuthor
+        ? await plugin.authors([id])
+        : isSource
+          ? await plugin.sources([id]).catch(() => [])
+          : await plugin.resolve([id]);
       // For a source, show which of its highlights each note cites.
       const cited = isSource ? found.references.filter((r) => r.kind === "highlight").map((r) => r.id) : [];
       const ids = [...new Set(cited)];
@@ -266,7 +277,8 @@ class ReferencesPanel extends ItemView {
       // Something else was asked for in the meantime.
       if (id !== this.id) return;
       el.empty();
-      if (isSource) this.drawSource(el, found, about[0]);
+      if (isAuthor) this.drawAuthor(el, about[0]);
+      else if (isSource) this.drawSource(el, found, about[0]);
       else this.drawHighlight(el, found, about[0]);
       this.drawReferences(el, found, quotes);
     } catch (e) {
@@ -278,12 +290,20 @@ class ReferencesPanel extends ItemView {
 
   drawSource(el, found, source) {
     if (found.status !== "found") {
-      el.createDiv({ cls: "flor-problem", text: `Neither calibre nor the archive has this source: ${found.queried}` });
+      el.createDiv({ cls: "flor-problem", text: `No source or author has this ID: ${found.queried}` });
       return;
     }
     el.createEl("h4", { text: found.title });
     if (!source) return;
-    if (source.authors.length) el.createDiv({ cls: "flor-source", text: source.authors.join(", ") });
+    if (source.authors.length) {
+      const by = el.createDiv({ cls: "flor-source" });
+      source.authors.forEach((name, i) => {
+        if (i) by.createSpan({ text: ", " });
+        const author = source.author_ids?.[i];
+        if (author) this.plugin.addAction(by, name, "Notes that refer to this author", () => this.plugin.showReferences(author));
+        else by.createSpan({ text: name });
+      });
+    }
     const facts = el.createDiv({ cls: "flor-source" });
     facts.createSpan({ text: `${source.highlights} ${source.highlights === 1 ? "highlight" : "highlights"} · ` });
     const { open, web, calibre_uuid: known } = source;
@@ -292,6 +312,16 @@ class ReferencesPanel extends ItemView {
     if (/^https?:/i.test(web ?? "")) {
       facts.createSpan({ text: " · " });
       this.plugin.addAction(facts, "Open on the web", web, () => window.open(web));
+    }
+  }
+
+  drawAuthor(el, { name, kind, sources }) {
+    el.createEl("h4", { text: name });
+    const facts = [kind, `${sources.length} ${sources.length === 1 ? "source" : "sources"}`];
+    el.createDiv({ cls: "flor-facts", text: facts.filter(Boolean).join(" · ") });
+    const list = el.createEl("ul", { cls: "flor-sources" });
+    for (const { id, title } of sources) {
+      this.plugin.addAction(list.createEl("li"), title, "Notes that refer to this source", () => this.plugin.showReferences(id));
     }
   }
 
@@ -314,7 +344,7 @@ class ReferencesPanel extends ItemView {
   drawPlace(box, place, quote) {
     const row = box.createDiv({ cls: "flor-place" });
     row.addEventListener("click", (event) => this.openNote(place, event));
-    if (place.kind === "source") {
+    if (place.kind !== "highlight") {
       const [before, title, after] = aroundLink(place.text, place.id);
       row.createSpan({ text: before });
       if (title) row.createEl("strong", { text: title });
@@ -333,19 +363,20 @@ class ReferencesPanel extends ItemView {
   }
 }
 
-class SourcePicker extends FuzzySuggestModal {
-  constructor(plugin, sources) {
+class Picker extends FuzzySuggestModal {
+  constructor(plugin, found) {
     super(plugin.app);
     this.plugin = plugin;
-    this.found = sources;
-    this.setPlaceholder("Find a source by title or author");
+    this.found = found;
+    this.setPlaceholder("Find a source or an author");
   }
 
   getItems() {
     return this.found;
   }
 
-  getItemText({ title, short_title: short, authors }) {
+  getItemText({ name, other_names: others, kind, title, short_title: short, authors }) {
+    if (name) return [name, ...others, kind ?? "author"].join(" · ");
     return [title, short, authors.join(", ")].filter(Boolean).join(" · ");
   }
 

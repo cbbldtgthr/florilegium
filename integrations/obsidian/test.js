@@ -48,6 +48,7 @@ class El {
 }
 
 const ORCHARD = "11111111-2222-4333-8444-555555555555";
+const AUTHOR = "33333333-2222-4333-8444-555555555555";
 const found = (id, extra = {}) => ({
   version: 1,
   queried: id,
@@ -153,6 +154,24 @@ test("the panel says where a source can be opened", () => {
   assert.equal(shown({ web: "javascript:alert(1)" }), "1 highlight · not in calibre yet");
 });
 
+test("the panel shows an author with what they made, and a source leads to its authors", () => {
+  const plugin = new FlorilegiumPlugin();
+  const shown = [];
+  plugin.showReferences = (id) => shown.push(id);
+  const panel = { plugin };
+  const { drawAuthor, drawSource } = FlorilegiumPlugin.ReferencesPanel.prototype;
+  const el = new El();
+  drawAuthor.call(panel, el, { name: "Mara Penn", kind: null, sources: [{ id: ORCHARD, title: "The Orchard Ledger" }] });
+  assert.deepEqual(el.drawn(), [["h4", "Mara Penn"], ["flor-facts", "1 source"], ["flor-action", "The Orchard Ledger"]]);
+  for (const action of el.all("flor-action")) action.click();
+  const source = { authors: ["Mara Penn", "Ivo Stone"], author_ids: ["mara", null], highlights: 1 };
+  const of = new El();
+  drawSource.call(panel, of, { status: "found", title: "Frost" }, source);
+  assert.equal(of.drawn()[1][1], "Mara Penn, Ivo Stone");
+  for (const action of of.all("flor-action")) action.click();
+  assert.deepEqual(shown, [ORCHARD, "mara"]);
+});
+
 test("when flor can't answer, the block shows why and what it cites", async () => {
   const problem = async (...args) => {
     const { drawn } = await draw(...args);
@@ -173,7 +192,7 @@ test("a drawn highlight leads to the notes that refer to its source, and to it",
   assert.deepEqual(shown, [ORCHARD, "new", "b"]);
 });
 
-test("only a click on a link to a source is caught, and only while the plugin is on", () => {
+test("only a click on a link to a source or author is caught, and only while the plugin is on", () => {
   const plugin = new FlorilegiumPlugin();
   const [shown, opened, cleanups] = [[], [], []];
   plugin.showReferences = (id) => shown.push(id);
@@ -182,9 +201,10 @@ test("only a click on a link to a source is caught, and only while the plugin is
   const win = { open };
   plugin.catchLinks(win);
   win.open(`flor:source/${ORCHARD.toUpperCase()}`, "_blank");
+  win.open(`flor:author/${AUTHOR}`, "_blank");
   win.open("https://example.org", "_blank");
   win.open("flor:source/nonsense");
-  assert.deepEqual(shown, [ORCHARD]);
+  assert.deepEqual(shown, [ORCHARD, AUTHOR]);
   assert.deepEqual(opened, [["https://example.org", "_blank"], ["flor:source/nonsense"]]);
 
   // Another plugin may have wrapped it since, and keeps calling ours.
@@ -192,7 +212,7 @@ test("only a click on a link to a source is caught, and only while the plugin is
   cleanups.forEach((c) => c());
   assert.equal(win.open, open);
   ours(`flor:source/${ORCHARD}`);
-  assert.equal(shown.length, 1);
+  assert.equal(shown.length, 2);
 });
 
 test("the panel shows a line around its link, with links reduced to their text", () => {
@@ -206,6 +226,7 @@ test("the panel shows a line around its link, with links reduced to their text",
   const [before, , after] = aroundLink("a".repeat(500) + link + "b".repeat(500), ORCHARD);
   assert.equal(before, `…${"a".repeat(120)}`);
   assert.equal(after, `${"b".repeat(120)}…`);
+  assert.deepEqual(aroundLink(`I met [Mara](flor:author/${AUTHOR}).`, AUTHOR), ["I met ", "Mara", "."]);
   // Not a Markdown link, such as one in a note's properties.
   assert.deepEqual(aroundLink(`source: flor:source/${ORCHARD}`, ORCHARD), [`source: flor:source/${ORCHARD}`, "", ""]);
 });

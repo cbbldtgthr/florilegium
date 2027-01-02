@@ -464,8 +464,9 @@ it is another book's. It runs `flor`, so it works on desktop only.
 
 Click a link to a source, or a book's title under a highlight, and a side panel shows
 every note that refers to it, with a link to open it in calibre or on the web. "Cited in" under a
-highlight does the same for that highlight. The command "Show notes that refer to a
-source" lets you search for the source instead.
+highlight does the same for that highlight. A link to an author shows what they made and every note
+that links to them. The command "Show notes that refer to a source or author" lets you search
+for one instead.
 
 1. Install `flor` with `cargo install --path .`.
 2. Copy the plugin into your vault with `just install-obsidian /path/to/vault`.
@@ -518,7 +519,9 @@ about them and about each source:
 flor browse --notes /path/to/notes --open
 ```
 
-- Highlights are listed by book, in the order of the book and under its chapters.
+- One tab lists your sources and another your authors, each with its figures. Filter a list by
+  name or kind, and click the head of a column to sort by it.
+- A source's highlights are in the order of the book, under its chapters.
 - What a source says is quoted in italics. Your own words are in plain text.
 - The copy icon by a highlight copies the `flor` block that cites it. The one by the title
   copies a link to the whole source, `[](flor:source/ID)`, for you to put your text in.
@@ -541,10 +544,13 @@ flor browse --notes /path/to/notes --open
   highlight from it.
 - Below each highlight is every note that cites it, with the text around the citation.
   A click opens the note, in Obsidian if the folder is a vault.
-- Find a source by title or author on the left. At the top, search the text of all
-  highlights and notes, also those about a source, or show only highlights with a note,
-  those cited, or those whose note isn't cited anywhere yet. The sources then show how many match.
-- The contents on the right list the chapters of what is shown, not of the whole book.
+- Click an author's name to see what they made, your notes about them and the notes that
+  link to them. A note is about an author if its front matter says `about: flor:author/ID`.
+  `authors` and the like say who made something, so those only count as links.
+- At the top, search the text of all highlights and notes, also those about a source or an
+  author, or show only highlights with a note, those cited, or those whose note isn't cited
+  anywhere yet. Both tabs then list only what matches, and count that.
+- Next to a source, the contents list the chapters of what is shown, not of the whole book.
 
 It is a single HTML file, which opens without a server. It holds your highlights, your
 notes about sources and parts of other notes, so it is made in your cache folder where only

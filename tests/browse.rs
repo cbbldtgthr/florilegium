@@ -47,7 +47,7 @@ fn made(archive: &Path, notes: Option<&Path>) -> Browse {
     browse(
         archive,
         notes,
-        None,
+        (None, None),
         &period,
         "2026-02-01T10:00:00Z".parse().unwrap(),
     )
@@ -272,4 +272,40 @@ fn only_a_page_made_earlier_is_replaced() {
     let before = fs::read(&other).unwrap();
     assert!(write(&other, &html).is_err());
     assert_eq!(fs::read(&other).unwrap(), before);
+}
+
+#[test]
+fn an_author_has_their_sources_and_the_notes_about_them() {
+    let dir = tempfile::tempdir().unwrap();
+    let notes = tempfile::tempdir().unwrap();
+    let (mara, old) = (
+        "33333333-2222-4333-8444-555555555555",
+        "44444444-2222-4333-8444-555555555555",
+    );
+    archive(dir.path(), vec![entry(1, "one", json!({}))]);
+    let author = json!({"id": mara, "name": "Mara J. Penn", "other_names": ["Mara Penn"], "aliases": [old], "kind": "person"});
+    let file = json!({"schema_version": 1, "authors": [author]});
+    fs::write(dir.path().join("authors.json"), file.to_string()).unwrap();
+    for (name, text) in [
+        (
+            "Mara.md",
+            format!("---\nabout: \"[Mara](flor:author/{old})\"\n---\nKeeps bees."),
+        ),
+        // Says who made it, so it isn't about them.
+        (
+            "Talk.md",
+            format!("---\nauthors:\n  - \"[Mara](flor:author/{mara})\"\n---\nOn trees."),
+        ),
+    ] {
+        fs::write(notes.path().join(name), text).unwrap();
+    }
+    let b = made(dir.path(), Some(notes.path()));
+    assert_eq!(b.books[0].author_ids, [Some(mara.to_string())]);
+    assert_eq!(b.authors.len(), 1);
+    let a = &b.authors[0];
+    assert_eq!((a.id.as_str(), a.name.as_str()), (mara, "Mara J. Penn"));
+    let about: Vec<&str> = a.notes.iter().map(|n| n.text.as_str()).collect();
+    assert_eq!(about, ["Keeps bees."]);
+    let linked: Vec<&str> = a.references.iter().map(|r| r.file.as_str()).collect();
+    assert_eq!(linked, ["Mara.md", "Talk.md"]);
 }

@@ -532,15 +532,15 @@ fn notes_about_a_source_that_is_only_in_calibre_show_too() {
     let titles = |library: Option<&std::path::Path>| -> Vec<(String, usize)> {
         let (archive, notes) = (w.path("archive"), w.path("notes"));
         let now = jiff::Timestamp::UNIX_EPOCH;
-        let page = browse(&archive, Some(&notes), library, &period, now).unwrap();
+        let page = browse(&archive, Some(&notes), (library, None), &period, now).unwrap();
         let books = page.books.into_iter();
         books.map(|b| (b.book.title, b.notes.len())).collect()
     };
-    assert_eq!(titles(None), []);
-    assert_eq!(
-        titles(Some(&w.path("library"))),
-        [("How Trees Talk".to_string(), 1)]
-    );
+    // Every source is there, and one that only calibre has if calibre is asked.
+    let waiting = ("Frost".to_string(), 0);
+    assert_eq!(titles(None), std::slice::from_ref(&waiting));
+    let all = titles(Some(&w.path("library")));
+    assert!(all.contains(&waiting) && all.contains(&("How Trees Talk".to_string(), 1)));
 }
 
 #[test]
@@ -556,7 +556,7 @@ fn only_a_source_nothing_refers_to_can_be_taken_out() {
     let page = browse(
         &w.path("archive"),
         Some(&w.path("notes")),
-        None,
+        (None, None),
         &period,
         jiff::Timestamp::UNIX_EPOCH,
     );

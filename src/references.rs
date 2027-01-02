@@ -68,7 +68,8 @@ pub struct Reference {
     pub after: Option<String>,
 }
 
-/// A note about a source: one with a link to it under `source` in its front matter.
+/// A note about a source or an author: one with a link to it in its front matter,
+/// under `source` or `about`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct SourceNote {
     /// Relative to the notes folder, with `/` between folders.
@@ -96,12 +97,15 @@ pub struct AllReferences {
     /// By the source's own ID, also where a note has another one of it. A source
     /// that isn't in the archive goes by the ID in the note.
     pub sources: HashMap<String, Vec<Reference>>,
-    /// The notes about a source, by the same ID and in the order of the source.
+    /// By the author's own ID; one without a record goes by the ID in the note.
+    pub authors: HashMap<String, Vec<Reference>>,
+    /// The notes about a source or an author, by the same ID and in the order of
+    /// the source.
     pub notes: HashMap<String, Vec<SourceNote>>,
 }
 
 /// Every place in the Markdown files under `notes` that refers to a highlight
-/// in the archive or to any source, in one pass.
+/// in the archive or to any source or author, in one pass.
 pub fn all_references(notes: &Path, archive: &Archive) -> Result<AllReferences, String> {
     let mut current: HashMap<&str, &str> = HashMap::new();
     for e in archive.books.iter().flat_map(|b| &b.data.entries) {
@@ -109,13 +113,18 @@ pub fn all_references(notes: &Path, archive: &Archive) -> Result<AllReferences, 
             current.insert(id, &e.id);
         }
     }
-    let mut sources: HashMap<String, &str> = HashMap::new();
+    let mut own: HashMap<String, &str> = HashMap::new();
     for b in &archive.books {
         for id in b.data.book.ids() {
-            sources.insert(id.to_lowercase(), &b.data.book.id);
+            own.insert(id.to_lowercase(), &b.data.book.id);
         }
     }
-    let own_id = |id: &String| sources.get(id).map_or(id.clone(), |own| own.to_string());
+    for a in &archive.authors.all {
+        for id in a.ids() {
+            own.insert(id.to_lowercase(), &a.id);
+        }
+    }
+    let own_id = |id: &String| own.get(id).map_or(id.clone(), |own| own.to_string());
     let mut out = AllReferences::default();
     let mut found = Vec::new();
     for (name, note) in read_notes(notes)? {
@@ -125,14 +134,18 @@ pub fn all_references(notes: &Path, archive: &Archive) -> Result<AllReferences, 
                 .map(|id| (Kind::Highlight, id.to_string()))
                 .into_iter()
                 .collect(),
-            Part::Prose | Part::Frontmatter => linked(line, LINK_PREFIX)
-                .into_iter()
-                .map(|id| (Kind::Source, id))
-                .collect(),
+            Part::Prose | Part::Frontmatter => {
+                let sources = linked(line, LINK_PREFIX).into_iter();
+                let authors = linked(line, author::LINK_PREFIX).into_iter();
+                sources
+                    .map(|id| (Kind::Source, id))
+                    .chain(authors.map(|id| (Kind::Author, id)))
+                    .collect()
+            }
             Part::Code => Vec::new(),
         };
         search(&note, &name, finds, &mut found);
-        if let Some((ids, about)) = about_sources(&name, &note) {
+        if let Some((ids, about)) = subjects(&name, &note) {
             for id in ids.iter().map(own_id).collect::<HashSet<_>>() {
                 out.notes.entry(id).or_default().push(about.clone());
             }
@@ -147,7 +160,9 @@ pub fn all_references(notes: &Path, archive: &Archive) -> Result<AllReferences, 
                 let id = current[r.id.as_str()].to_string();
                 out.highlights.entry(id).or_default().push(r);
             }
-            Kind::Author => {}
+            Kind::Author => {
+                out.authors.entry(own_id(&r.id)).or_default().push(r);
+            }
             Kind::Source => {
                 out.sources.entry(own_id(&r.id)).or_default().push(r);
             }
@@ -338,8 +353,9 @@ fn search(
     }
 }
 
-/// The sources a note is about, and the note; `None` if it isn't about any.
-fn about_sources(file: &str, note: &str) -> Option<(Vec<String>, SourceNote)> {
+/// The sources and authors a note is about, and the note; `None` if it isn't
+/// about any. `authors` says who made something, so that is not it.
+fn subjects(file: &str, note: &str) -> Option<(Vec<String>, SourceNote)> {
     let lines: Vec<&str> = note.lines().collect();
     let front = parts(&lines)
         .iter()
@@ -357,6 +373,7 @@ fn about_sources(file: &str, note: &str) -> Option<(Vec<String>, SourceNote)> {
         }
         match key {
             "source" => ids.extend(linked(value, LINK_PREFIX)),
+            "about" => ids.extend(linked(value, author::LINK_PREFIX)),
             "pos" if pos.is_none() => {
                 let value = value.trim().trim_matches(['"', '\'']);
                 pos = Some(value.to_string()).filter(|v| !v.is_empty());

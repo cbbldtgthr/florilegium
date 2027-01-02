@@ -1269,7 +1269,7 @@ fn run_browse(
     let found = browse::browse(
         archive,
         notes.as_deref(),
-        library.as_deref(),
+        (library.as_deref(), config.calibre.kind_column.as_deref()),
         &period,
         jiff::Timestamp::now(),
     )?;

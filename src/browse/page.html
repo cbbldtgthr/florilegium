@@ -13,21 +13,14 @@
 </style>
 </head>
 <body>
-<aside>
-  <label class="field">
-    <span class="hidden">Find a source by title or author</span>
-    <input id="source" type="search" placeholder="Find a source" autocomplete="off" spellcheck="false">
-  </label>
-  <nav id="books" aria-label="Sources"></nav>
-  <p id="made"></p>
-</aside>
-<div id="tools">
+<header id="bar">
+  <nav id="tabs" aria-label="Main"></nav>
   <label class="field">
     <span class="hidden">Search the text of all highlights and notes</span>
-    <input id="search" type="search" placeholder="Search all highlights and notes" autocomplete="off" spellcheck="false">
+    <input id="search" type="search" placeholder="Search the text of highlights and notes" autocomplete="off" spellcheck="false">
   </label>
   <div id="filters" role="group" aria-label="Show"></div>
-</div>
+</header>
 <main id="main" tabindex="-1"></main>
 <nav id="contents" aria-label="On this page"></nav>
 <div id="said" role="status" aria-live="polite"></div>

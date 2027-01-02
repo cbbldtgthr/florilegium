@@ -1,9 +1,9 @@
 {
   "id": "florilegium",
   "name": "Florilegium",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "minAppVersion": "1.7.2",
-  "description": "Shows the reading highlights that your notes cite, and which notes refer to a book, article or video.",
+  "description": "Shows the reading highlights that your notes cite, and which notes refer to a book, article, video or author.",
   "author": "cbbldtgthr",
   "authorUrl": "https://github.com/cbbldtgthr/florilegium",
   "isDesktopOnly": true

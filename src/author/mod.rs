@@ -201,9 +201,10 @@ pub fn is_name(name: &str) -> bool {
 }
 
 /// Names that are the same but for case, spacing and `Penn, Mara` for
-/// `Mara Penn`, as a Kindle has it.
+/// `Mara Penn`, as a Kindle has it. calibre keeps that comma as `|`, and archives
+/// can still have it so.
 pub fn name_key(name: &str) -> String {
-    let key = key_v1(name);
+    let key = key_v1(name).replace('|', ",");
     match key.split_once(',') {
         Some((last, first)) if !first.contains(',') => format!("{} {}", first.trim(), last.trim())
             .trim()
@@ -275,6 +276,7 @@ mod tests {
     #[test]
     fn a_name_is_one_name_however_it_is_ordered() {
         assert_eq!(name_key("Penn, Mara"), name_key("mara  PENN"));
+        assert_eq!(name_key("Penn| Mara"), name_key("Mara Penn"));
         assert_ne!(name_key("Mara J. Penn"), name_key("Mara Penn"));
         assert!(!is_name(" Unknown ") && !is_name("") && is_name("Mara Penn"));
     }

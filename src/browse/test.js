@@ -1,7 +1,7 @@
 // Tests the page's own logic, without a browser.
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
-const { prepare, select, matches, sections, contents, referring, block, sourceLink, inline, markdown, plain, noteLink } = require("./script.js");
+const { prepare, prepareAuthor, select, byAuthor, selectAuthor, sourceRow, authorRow, sortRows, onlyLinks, matches, sections, contents, referring, block, sourceLink, inline, markdown, plain, noteLink } = require("./script.js");
 
 const entry = (extra = {}) => ({ chapter: [], text: "", note: null, placed: true, references: [], ...extra });
 const book = (entries, extra = {}) => prepare({ title: "The Orchard Ledger", short_title: null, authors: [], entries, notes: [], references: [], ...extra });
@@ -35,6 +35,8 @@ test("the filters tell what has a note and what is cited", () => {
   const books = [book([entry(), entry({ note: " " }), entry({ note: "n" }), entry({ note: "n", references: cited }), entry({ references: cited })])];
   const count = (filter) => select(books, filter, "").flatMap((b) => b.entries).length;
   assert.deepEqual(["all", "note", "cited", "todo"].map(count), [5, 2, 2, 1]);
+  // One without anything is there until something is looked for.
+  assert.deepEqual([select([book([])], "all", "").length, select([book([])], "cited", "").length], [1, 0]);
   // One that notes link to, without highlights.
   const linked = book([], { references: [{ file: "A.md" }] });
   const shown = (filter, query = "") => select([linked], filter, query).length;
@@ -54,6 +56,55 @@ test("every other note that refers to a source is listed once", () => {
     referring(b).map((r) => [r.file, r.links.length, r.cites]),
     [["A.md", 1, 0], ["B 2.md", 1, 1], ["B 10.md", 0, 2]],
   );
+});
+
+const mara = prepareAuthor({
+  id: "mara",
+  name: "Mara Penn",
+  kind: "person",
+  created: "2021-03-04",
+  other_names: ["M. J. Penn"],
+  notes: [{ file: "Mara.md", text: "Knows frost" }],
+  references: [{ file: "Mara.md" }, { file: "Fair.md" }],
+});
+
+test("an author has notes and sources, which a search narrows", () => {
+  const by = { author_ids: [null, "mara"] };
+  const books = [book([entry({ text: "Frost" })], by), book([], by), book([entry({ text: "Frost" })], { author_ids: [] })];
+  const shown = (filter, query) => {
+    const s = selectAuthor(mara, byAuthor(select(books, filter, query)), filter, query);
+    return [s.notes.length, s.referring.map((r) => r.file), s.sources.map((x) => books.indexOf(x.book))];
+  };
+  assert.deepEqual(shown("all", ""), [1, ["Fair.md"], [0, 1]]);
+  assert.deepEqual(shown("all", "frost"), [1, [], [0]]);
+  assert.deepEqual(shown("note", ""), [0, [], []]);
+  assert.equal(matches(mara, "m. j. person"), true);
+});
+
+test("the lists count what is shown", () => {
+  const cited = [{ file: "A.md" }, { file: "B.md" }];
+  const entries = [entry({ day: "2026-01-02", note: "n" }), entry({ day: null, references: cited }), entry({ day: "2026-01-03" })];
+  const books = [book(entries, { author_ids: ["mara"], authors: ["Mara Penn"] }), book([], { author_ids: ["mara"] })];
+  const selected = select(books, "all", "");
+  const { item, ...row } = sourceRow(selected[0]);
+  assert.deepEqual(row, { name: "The Orchard Ledger", by: "Mara Penn", highlights: 3, withNote: 1, cited: 1, notes: 2, latest: "2026-01-03" });
+  assert.equal(sourceRow(selected[1]).latest, null);
+  const { item: _, ...of } = authorRow(selectAuthor(mara, byAuthor(selected), "all", ""));
+  assert.deepEqual(of, { name: "Mara Penn", sources: 2, highlights: 3, notes: 2, created: "2021-03-04" });
+});
+
+test("a list is sorted either way, with what has no value last", () => {
+  const rows = [["Frost 10", 1, null], ["Frost 2", 1, "2026"], ["Bees", 5, "2025"]].map(([name, n, day]) => ({ name, n, day }));
+  const sorted = (...by) => sortRows(rows, ...by).map((r) => r.name);
+  assert.deepEqual(sorted("n", true), ["Bees", "Frost 2", "Frost 10"]);
+  assert.deepEqual(sorted("day", true), ["Frost 2", "Bees", "Frost 10"]);
+  assert.deepEqual(sorted("day", false), ["Bees", "Frost 2", "Frost 10"]);
+  assert.deepEqual(sorted("name", true), ["Frost 10", "Frost 2", "Bees"]);
+});
+
+test("a line that is only a link, as in a note's properties, says nothing more", () => {
+  for (const line of ['  - "[Mara Penn](flor:author/X)"', "channel: [Mara](flor:author/X)", "about: flor:author/X"]) assert.ok(onlyLinks(line), line);
+  for (const line of ["- I met [Mara](flor:author/X)", "[Mara](flor:author/X)", "note: see [Mara](flor:author/X) again"]) assert.ok(!onlyLinks(line), line);
 });
 
 test("the contents list only what is shown, under the parts it is in", () => {

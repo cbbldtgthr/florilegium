@@ -81,12 +81,6 @@ title is stored in the same file, so neither has to move. To settle:
 - A file whose short title is removed is deleted today if nothing else is in it. It has
   to stay once it is the source's record.
 
-### Show an author in Obsidian and on the browse page
-`flor:author/ID` links work in `flor` only. In Obsidian, clicking one should open the side
-panel as a link to a source does, with the notes that refer to the author and the author's
-sources. `flor browse` could have a page for each author, with what they made and your
-notes about them. `flor authors` and `flor references --sources` have what both need.
-
 ### Keep the channels as a video's authors
 By default, a video's authors are the channel or channels that published it, as YouTube
 lists them, whoever speaks in it. More can be added by hand: someone whose books are in

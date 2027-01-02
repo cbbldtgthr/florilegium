@@ -1,5 +1,6 @@
 //! `browse`: one HTML file to read the highlights in, by book and in the order
-//! of the book, with the notes about each book and those that cite it.
+//! of the book, with the notes about each book and those that cite it, and a page
+//! for each author.
 //!
 //! The file holds everything it shows, loads nothing and sends nothing. It is a
 //! copy of the moment: the archive and the notes stay the truth, and neither
@@ -39,8 +40,11 @@ pub struct Browse {
     pub made: String,
     /// The notes that were searched; null if none were.
     pub notes: Option<Notes>,
-    /// In title order, without books that have nothing to show.
+    /// Every source, in title order, also those without highlights or notes.
     pub books: Vec<BrowseBook>,
+    /// Every author with a record, in name order. What they made has their ID in
+    /// its `author_ids`.
+    pub authors: Vec<BrowseAuthor>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -55,6 +59,10 @@ pub struct Notes {
 pub struct BrowseBook {
     #[serde(flatten)]
     pub book: BookRef,
+    /// Which author each of its `authors` is; null for one without a record.
+    pub author_ids: Vec<Option<String>>,
+    /// E.g. `book`, `video` or `article`, where known.
+    pub kind: Option<String>,
     /// In the order of the book; those without a known place come last.
     pub entries: Vec<BrowseEntry>,
     /// Shows it in calibre; null if calibre doesn't have it or wasn't asked.
@@ -62,6 +70,20 @@ pub struct BrowseBook {
     /// The notes about the source, in its order.
     pub notes: Vec<SourceNote>,
     /// Links to the source as a whole, also those that make a note one of `notes`.
+    pub references: Vec<Reference>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BrowseAuthor {
+    pub id: String,
+    pub name: String,
+    pub other_names: Vec<String>,
+    pub kind: Option<String>,
+    /// The day the user first noted them, `YYYY-MM-DD`, where known.
+    pub created: Option<String>,
+    /// The notes about the author.
+    pub notes: Vec<SourceNote>,
+    /// Links to the author, also those that make a note one of `notes`.
     pub references: Vec<Reference>,
 }
 
@@ -90,10 +112,11 @@ pub struct BrowseEntry {
 
 /// Gather what the page shows. `made` is the time it is made at. Without a
 /// `library`, nothing links to calibre, and a source only calibre has is left out.
+/// `kind_column` is the calibre column that says what each item is.
 pub fn browse(
     dir: &Path,
     notes: Option<&Path>,
-    library: Option<&Path>,
+    (library, kind_column): (Option<&Path>, Option<&str>),
     period: &Period,
     made: Timestamp,
 ) -> Result<Browse, String> {
@@ -103,21 +126,14 @@ pub fn browse(
         Some(notes) => all_references(notes, &archive)?,
         None => AllReferences::default(),
     };
-    let sources = match library {
-        Some(library) => Some(Sources::of(&archive, Some(library), None)?),
-        None => None,
-    };
+    let sources = Sources::of(&archive, library, kind_column)?;
     let mut books = Vec::new();
     for b in &archive.books {
         let live = b.data.entries.iter().filter(|e| !e.deleted);
         let (placed, unplaced) = in_book_order(live);
-        // A source can have notes that link to it and no highlights.
         let linked = refs.sources.remove(&b.data.book.id).unwrap_or_default();
-        if placed.is_empty() && unplaced.is_empty() && linked.is_empty() {
-            continue;
-        }
         let title = flat(b.data.book.cited_as());
-        let source = sources.as_ref().map(|s| s.lookup(&b.data.book.id));
+        let source = sources.lookup(&b.data.book.id);
         let mut entry = |e: &Entry, placed: bool| -> Result<BrowseEntry, String> {
             let day = period.covers(e)?.flatten().map(|(_, day)| day.to_string());
             Ok(BrowseEntry {
@@ -128,7 +144,7 @@ pub fn browse(
                 text: e.text.clone(),
                 note: e.note.clone(),
                 placed,
-                open: source.as_ref().and_then(|s| s.open_at(e)),
+                open: source.open_at(e),
                 citation: format!("{} {title}", e.id),
                 references: refs.highlights.remove(&e.id).unwrap_or_default(),
             })
@@ -142,42 +158,63 @@ pub fn browse(
             entries.push(entry(e, known)?);
         }
         books.push(BrowseBook {
-            book: BookRef::of(b),
+            // As calibre writes them, if it has the book.
+            book: BookRef {
+                authors: source.authors,
+                ..BookRef::of(b)
+            },
+            author_ids: source.author_ids,
+            kind: source.kind,
             entries,
-            open: source.and_then(|s| s.open),
+            open: source.open,
             notes: refs.notes.remove(&b.data.book.id).unwrap_or_default(),
             references: linked,
         });
     }
-    // What is left links to sources without a file in the archive.
-    if let Some(sources) = sources {
-        for (id, references) in refs.sources {
-            let s = sources.lookup(&id);
-            let (Some(own), Some(title)) = (s.id, s.title) else {
-                continue;
-            };
-            books.push(BrowseBook {
-                book: BookRef {
-                    file: None,
-                    id: own,
-                    title,
-                    short_title: s.short_title,
-                    authors: s.authors,
-                    calibre_uuid: s.calibre_uuid,
-                },
-                entries: Vec::new(),
-                open: s.open,
-                notes: refs.notes.remove(&id).unwrap_or_default(),
-                references,
-            });
+    for s in sources.all() {
+        let (Some(id), Some(title)) = (s.id, s.title) else {
+            continue;
+        };
+        if archive.source(&id).is_some() {
+            continue;
         }
+        books.push(BrowseBook {
+            entries: Vec::new(),
+            kind: s.kind,
+            open: s.open,
+            notes: refs.notes.remove(&id).unwrap_or_default(),
+            references: refs.sources.remove(&id).unwrap_or_default(),
+            author_ids: s.author_ids,
+            book: BookRef {
+                file: None,
+                id,
+                title,
+                short_title: s.short_title,
+                authors: s.authors,
+                calibre_uuid: s.calibre_uuid,
+            },
+        });
     }
     books.sort_by_key(|b| (b.book.title.to_lowercase(), b.book.id.clone()));
+    let mut authors: Vec<BrowseAuthor> = Vec::new();
+    for a in &archive.authors.all {
+        authors.push(BrowseAuthor {
+            id: a.id.clone(),
+            name: a.name.clone(),
+            other_names: a.other_names.clone(),
+            kind: a.kind.clone(),
+            created: a.created.clone(),
+            notes: refs.notes.remove(&a.id).unwrap_or_default(),
+            references: refs.authors.remove(&a.id).unwrap_or_default(),
+        });
+    }
+    authors.sort_by_key(|a| (a.name.to_lowercase(), a.id.clone()));
     Ok(Browse {
         version: BROWSE_VERSION,
         made: crate::archive::format_timestamp(made),
         notes: notes.map(folder).transpose()?,
         books,
+        authors,
     })
 }
 

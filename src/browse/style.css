@@ -15,7 +15,7 @@
 body {
   margin: 0;
   display: grid;
-  grid-template-columns: 17rem minmax(0, 1fr) 16rem;
+  grid-template-columns: minmax(0, 1fr) auto;
   grid-template-rows: auto minmax(0, 1fr);
   height: 100vh;
   background: var(--paper);
@@ -28,15 +28,17 @@ main:focus { outline: none; }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; text-align: start; }
 a { color: var(--mark); }
 
-aside {
-  grid-row: 1 / -1;
+#bar {
+  grid-column: 1 / -1;
   display: flex;
-  flex-direction: column;
-  min-height: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.25rem;
+  padding: 0.625rem clamp(1rem, 3vw, 2.5rem);
   background: var(--side);
-  border-inline-end: 1px solid var(--line);
+  border-block-end: 1px solid var(--line);
 }
-.field { display: block; }
+#bar .field { flex: 1 1 16rem; max-width: 36rem; margin-inline-start: auto; }
 .field input {
   width: 100%;
   padding: 0.5rem 0.625rem;
@@ -46,23 +48,15 @@ aside {
   border: 1px solid var(--line);
   border-radius: 6px;
 }
-aside .field { padding: 0.75rem; }
-#tools {
-  grid-column: 2 / -1;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.5rem 1rem;
-  padding: 0.75rem clamp(1rem, 3vw, 2.5rem);
-  border-block-end: 1px solid var(--line);
-}
-#tools .field { flex: 1 1 16rem; max-width: 42rem; }
+#tabs { display: flex; gap: 0.25rem; }
+#tabs a { padding: 0.375rem 0.75rem; border-radius: 6px; color: var(--ink); font-weight: 600; text-decoration: none; }
+#tabs a:hover { background: var(--line); }
+#tabs a[aria-current] { background: var(--tint); color: var(--mark); }
 #filters { display: flex; flex-wrap: wrap; gap: 0.25rem; }
 #filters button { padding: 0.125rem 0.5rem; border-radius: 6px; color: var(--soft); font-size: 0.8125rem; }
 #filters button:hover { color: var(--ink); }
 #filters button[aria-pressed="true"] { background: var(--tint); color: var(--mark); font-weight: 600; }
-#books { flex: 1; min-height: 0; overflow-y: auto; border-block: 1px solid var(--line); padding: 0.5rem; }
-#books button, #contents button {
+#contents button {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 0.75rem;
@@ -71,25 +65,45 @@ aside .field { padding: 0.75rem; }
   border-radius: 6px;
   line-height: 1.35;
 }
-#books button:hover, #contents button:hover { background: var(--line); }
-#books button[aria-current="true"], #contents button[aria-current="true"] { background: var(--tint); color: var(--mark); font-weight: 600; }
+#contents button:hover { background: var(--line); }
+#contents button[aria-current="true"] { background: var(--tint); color: var(--mark); font-weight: 600; }
 .count { color: var(--soft); font-weight: 400; font-variant-numeric: tabular-nums; }
-.none { margin: 0; padding: 0.375rem 0.5rem; color: var(--soft); }
-
-#contents { overflow-y: auto; padding: 2.5rem 1rem 2rem 0; font-size: 0.8125rem; }
+#contents { width: 16rem; overflow-y: auto; padding: 2.5rem 1rem 2rem 0; font-size: 0.8125rem; }
 #contents h2 { margin: 0 0 0.375rem; padding: 0 0.5rem; border: 0; font-size: 0.8125rem; color: var(--soft); }
 #contents button { padding-block: 0.25rem; padding-inline-start: calc(0.5rem + var(--level) * 0.75rem); }
 #contents:empty { display: none; }
 
-#made { margin: 0; padding: 0.625rem 1rem; color: var(--soft); font-size: 0.8125rem; }
-
 main { overflow-y: auto; padding: 2.5rem clamp(1rem, 3vw, 2.5rem) 50vh; }
 main > * { max-width: 42rem; margin-inline: auto; }
+
+/* A list of sources or authors. */
+.list { max-width: 68rem; }
+.figures { display: flex; flex-wrap: wrap; gap: 0.75rem 2.5rem; margin: 0 0 1.5rem; }
+.figures > div { display: flex; flex-direction: column-reverse; }
+.figures dt { color: var(--soft); font-size: 0.8125rem; }
+.figures dd { margin: 0; font: 600 1.75rem/1.2 var(--serif); font-variant-numeric: lining-nums tabular-nums; }
+.list .field { max-width: 24rem; margin-block-end: 1rem; }
+table { width: 100%; border-collapse: collapse; }
+thead th { position: sticky; inset-block-start: -2.5rem; background: var(--paper); font-size: 0.8125rem; white-space: nowrap; }
+thead button { padding: 0.5rem 0; color: var(--soft); font-weight: 600; }
+thead button:hover, [aria-sort] button { color: var(--ink); }
+[aria-sort="ascending"] button::after { content: " ↑"; }
+[aria-sort="descending"] button::after { content: " ↓"; }
+:is(th, td) { padding: 0.5rem 1.25rem 0.5rem 0; border-block-end: 1px solid var(--line); text-align: start; vertical-align: baseline; }
+:is(th, td):last-child { padding-inline-end: 0; }
+tbody th { font-weight: 400; }
+tbody th a { color: var(--ink); text-decoration: none; }
+tbody tr:hover th a, tbody th a:hover { color: var(--mark); text-decoration: underline; }
+.number, .day, :is(.sources, .highlights, .notes, .latest, .created) { text-align: end; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.zero, .day { color: var(--soft); }
+.made { margin-block: 2rem 0; color: var(--soft); font-size: 0.8125rem; }
 .book { margin-block: 0 2rem; }
 h1, h2 { text-wrap: balance; }
 main h2 { scroll-margin-top: 1rem; }
 h1 { margin: 0 0 0.25rem; font: 600 1.75rem/1.2 var(--serif); }
 .by { margin: 0; color: var(--soft); }
+.by a { color: inherit; text-decoration-color: var(--line); text-underline-offset: 0.2em; }
+.by a:hover { color: var(--mark); }
 h2 {
   margin-block: 3rem 1rem;
   padding-block-end: 0.375rem;
@@ -149,8 +163,8 @@ h2 .within { display: block; color: var(--soft); font-size: 0.8125rem; font-weig
 
 .empty { margin-block-start: 2rem; }
 .elsewhere { list-style: none; padding: 0; }
-.elsewhere button { color: var(--mark); }
-.elsewhere button:hover { text-decoration: underline; }
+.elsewhere a { text-decoration: none; }
+.elsewhere a:hover { text-decoration: underline; }
 #said {
   position: fixed;
   inset-block-end: 1.5rem;
@@ -166,13 +180,13 @@ h2 .within { display: block; color: var(--soft); font-size: 0.8125rem; font-weig
 
 /* The contents go above the highlights once there is no room beside them. */
 @media (max-width: 62rem) {
-  body { grid-template-columns: 15rem minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); }
-  #contents { max-height: 30vh; padding: 0.75rem clamp(0.5rem, 2.5vw, 2rem); border-block-end: 1px solid var(--line); order: 1; }
-  main { order: 2; grid-column: 2; }
+  body { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); }
+  #contents { width: auto; max-height: 30vh; padding: 0.75rem clamp(0.5rem, 2.5vw, 2rem); border-block-end: 1px solid var(--line); order: 1; }
+  main { order: 2; grid-row: 3; }
 }
 @media (max-width: 44rem) {
   body { display: flex; flex-direction: column; height: auto; }
-  aside { border-inline-end: 0; border-block-end: 1px solid var(--line); }
-  #books { flex: none; max-height: 30vh; }
   main { overflow: visible; padding-block-start: 1.5rem; }
+  thead th { position: static; }
+  :is(.by, .latest, .created, .day):is(th, td) { display: none; }
 }
