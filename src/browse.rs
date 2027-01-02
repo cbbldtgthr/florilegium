@@ -1,5 +1,5 @@
 //! `browse`: one HTML file to read the highlights in, by book and in the order
-//! of the book, with the notes that cite each one.
+//! of the book, with the notes about each book and those that cite it.
 //!
 //! The file holds everything it shows, loads nothing and sends nothing. It is a
 //! copy of the moment: the archive and the notes stay the truth, and neither
@@ -18,7 +18,8 @@ use crate::archive::{Archive, Entry, EntryType};
 use crate::list::{chapter_titles, flat};
 use crate::order::in_book_order;
 use crate::period::{Period, require_books};
-use crate::references::{AllReferences, Reference, all_references};
+use crate::references::{AllReferences, Reference, SourceNote, all_references};
+use crate::sources::Sources;
 use crate::stats::BookRef;
 
 /// Bumped when a [`Browse`] field changes meaning or is removed; adding a field
@@ -56,7 +57,9 @@ pub struct BrowseBook {
     pub book: BookRef,
     /// In the order of the book; those without a known place come last.
     pub entries: Vec<BrowseEntry>,
-    /// Links to the source as a whole.
+    /// The notes about the source, in its order.
+    pub notes: Vec<SourceNote>,
+    /// Links to the source as a whole, also those that make a note one of `notes`.
     pub references: Vec<Reference>,
 }
 
@@ -80,10 +83,12 @@ pub struct BrowseEntry {
     pub references: Vec<Reference>,
 }
 
-/// Gather what the page shows. `made` is the time it is made at.
+/// Gather what the page shows. `made` is the time it is made at. Without a
+/// `library`, a source that is only in calibre is left out.
 pub fn browse(
     dir: &Path,
     notes: Option<&Path>,
+    library: Option<&Path>,
     period: &Period,
     made: Timestamp,
 ) -> Result<Browse, String> {
@@ -128,10 +133,34 @@ pub fn browse(
         books.push(BrowseBook {
             book: BookRef::of(b),
             entries,
+            notes: refs.notes.remove(&b.data.book.id).unwrap_or_default(),
             references: linked,
         });
     }
-    books.sort_by_key(|b| (b.book.title.to_lowercase(), b.book.file.clone()));
+    // What is left links to sources without a file in the archive.
+    if let Some(library) = library.filter(|_| !refs.sources.is_empty()) {
+        let sources = Sources::of(&archive, Some(library), None)?;
+        for (id, references) in refs.sources {
+            let s = sources.lookup(&id);
+            let (Some(own), Some(title)) = (s.id, s.title) else {
+                continue;
+            };
+            books.push(BrowseBook {
+                book: BookRef {
+                    file: None,
+                    id: own,
+                    title,
+                    short_title: s.short_title,
+                    authors: s.authors,
+                    calibre_uuid: s.calibre_uuid,
+                },
+                entries: Vec::new(),
+                notes: refs.notes.remove(&id).unwrap_or_default(),
+                references,
+            });
+        }
+    }
+    books.sort_by_key(|b| (b.book.title.to_lowercase(), b.book.id.clone()));
     Ok(Browse {
         version: BROWSE_VERSION,
         made: crate::archive::format_timestamp(made),

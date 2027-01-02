@@ -227,8 +227,7 @@ fn a_range_lists_exactly_what_it_counts() {
         let noted = highlights(dir.path(), &p, &[], true).unwrap();
         assert_eq!(noted.count, s.total.with_note, "{since}..{until}");
         for b in &s.books {
-            let one =
-                highlights(dir.path(), &p, std::slice::from_ref(&b.book.file), false).unwrap();
+            let one = highlights(dir.path(), &p, &[b.book.file.clone().unwrap()], false).unwrap();
             assert_eq!(one.count, b.figures.highlights);
             assert_eq!(one.books[0].book, b.book);
         }

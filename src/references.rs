@@ -4,6 +4,9 @@
 //! `flor` code block, which cites a highlight and so its source too. The notes
 //! are read as they are now; there is no index.
 //!
+//! A note with `source: flor:source/ID` in its front matter is about that source,
+//! not just a note that mentions it. See [`SourceNote`].
+//!
 //! [`References`] is a public shape other tools integrate against, versioned
 //! the way [`crate::resolve::Clipping`] is.
 
@@ -62,6 +65,17 @@ pub struct Reference {
     pub after: Option<String>,
 }
 
+/// A note about a source: one with a link to it under `source` in its front matter.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SourceNote {
+    /// Relative to the notes folder, with `/` between folders.
+    pub file: String,
+    /// Where in the source it was written, as its front matter's `pos` says it.
+    pub pos: Option<String>,
+    /// The whole note in Markdown, without its front matter.
+    pub text: String,
+}
+
 /// What to look for, in lower case for a source.
 struct Wanted {
     /// Every ID that leads to the source; none when looking for a highlight.
@@ -77,6 +91,8 @@ pub struct AllReferences {
     /// By the source's own ID, also where a note has another one of it. A source
     /// that isn't in the archive goes by the ID in the note.
     pub sources: HashMap<String, Vec<Reference>>,
+    /// The notes about a source, by the same ID and in the order of the source.
+    pub notes: HashMap<String, Vec<SourceNote>>,
 }
 
 /// Every place in the Markdown files under `notes` that refers to a highlight
@@ -94,6 +110,7 @@ pub fn all_references(notes: &Path, archive: &Archive) -> Result<AllReferences, 
             sources.insert(id.to_lowercase(), &b.data.book.id);
         }
     }
+    let own_id = |id: &String| sources.get(id).map_or(id.clone(), |own| own.to_string());
     let mut out = AllReferences::default();
     let mut found = Vec::new();
     for (name, note) in read_notes(notes)? {
@@ -110,6 +127,14 @@ pub fn all_references(notes: &Path, archive: &Archive) -> Result<AllReferences, 
             Part::Code => Vec::new(),
         };
         search(&note, &name, finds, &mut found);
+        if let Some((ids, about)) = about_sources(&name, &note) {
+            for id in ids.iter().map(own_id).collect::<HashSet<_>>() {
+                out.notes.entry(id).or_default().push(about.clone());
+            }
+        }
+    }
+    for notes in out.notes.values_mut() {
+        notes.sort_by_cached_key(|n| (place(n.pos.as_deref().unwrap_or("")), natural(&n.file)));
     }
     for r in found {
         match r.kind {
@@ -118,8 +143,7 @@ pub fn all_references(notes: &Path, archive: &Archive) -> Result<AllReferences, 
                 out.highlights.entry(id).or_default().push(r);
             }
             Kind::Source => {
-                let id = sources.get(&r.id).map_or(r.id.clone(), |id| id.to_string());
-                out.sources.entry(id).or_default().push(r);
+                out.sources.entry(own_id(&r.id)).or_default().push(r);
             }
         }
     }
@@ -281,6 +305,93 @@ fn search(
             });
         }
     }
+}
+
+/// The sources a note is about, and the note; `None` if it isn't about any.
+fn about_sources(file: &str, note: &str) -> Option<(Vec<String>, SourceNote)> {
+    let lines: Vec<&str> = note.lines().collect();
+    let front = parts(&lines)
+        .iter()
+        .take_while(|p| **p == Part::Frontmatter)
+        .count();
+    let (mut ids, mut pos, mut key) = (Vec::new(), None, "");
+    // Between the two `---`.
+    for line in &lines[front.min(1)..front.saturating_sub(1)] {
+        // A list under a key is indented or starts with `-`.
+        let mut value = *line;
+        if !line.starts_with([' ', '\t', '-'])
+            && let Some((k, v)) = line.split_once(':')
+        {
+            (key, value) = (k.trim_end(), v);
+        }
+        match key {
+            "source" => ids.extend(linked_sources(value)),
+            "pos" if pos.is_none() => {
+                let value = value.trim().trim_matches(['"', '\'']);
+                pos = Some(value.to_string()).filter(|v| !v.is_empty());
+            }
+            _ => {}
+        }
+    }
+    let text = lines[front..].join("\n").trim().to_string();
+    let file = file.to_string();
+    (!ids.is_empty()).then_some((ids, SourceNote { file, pos, text }))
+}
+
+/// Sorts free text about a place, such as "Chp 3b, 13min": by chapter, then by what
+/// follows. Without a chapter it comes last, as "Conclusion" says nothing of where.
+fn place(pos: &str) -> (bool, u32, String, Vec<u32>) {
+    // Each number, with the letters right after it.
+    let mut numbers: Vec<(u32, String)> = Vec::new();
+    let mut rest = pos;
+    while let Some(start) = rest.find(|c: char| c.is_ascii_digit()) {
+        let tail = &rest[start..];
+        let end = tail.find(|c: char| !c.is_ascii_digit());
+        let (digits, after) = tail.split_at(end.unwrap_or(tail.len()));
+        let end = after.find(|c: char| !c.is_alphabetic());
+        let (letters, after) = after.split_at(end.unwrap_or(after.len()));
+        numbers.push((digits.parse().unwrap_or(u32::MAX), letters.to_lowercase()));
+        rest = after;
+    }
+    let is_time = |letters: &str| matches!(letters, "h" | "m" | "min" | "mins" | "s" | "sec");
+    let chapter = numbers
+        .first()
+        .filter(|(_, letters)| !is_time(letters))
+        .cloned();
+    let mut times = Vec::new();
+    let mut minutes = 0;
+    for (n, letters) in &numbers[usize::from(chapter.is_some())..] {
+        if letters == "h" {
+            minutes = n.saturating_mul(60);
+            times.push(minutes);
+        } else if minutes > 0 {
+            *times.last_mut().unwrap() = minutes.saturating_add(*n);
+            minutes = 0;
+        } else {
+            times.push(*n);
+        }
+    }
+    let (n, letters) = chapter.clone().unwrap_or_default();
+    (chapter.is_none(), n, letters, times)
+}
+
+/// Sorts a name so that 2 comes before 10.
+fn natural(name: &str) -> Vec<(String, u32)> {
+    let mut out = vec![(String::new(), 0u32)];
+    let mut in_number = false;
+    for c in name.to_lowercase().chars() {
+        let last = out.last_mut().unwrap();
+        if let Some(d) = c.to_digit(10) {
+            last.1 = last.1.saturating_mul(10).saturating_add(d);
+            in_number = true;
+        } else if in_number {
+            out.push((c.to_string(), 0));
+            in_number = false;
+        } else {
+            last.0.push(c);
+        }
+    }
+    out
 }
 
 /// The ID a line in a `flor` block starts with.

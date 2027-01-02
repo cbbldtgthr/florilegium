@@ -3,6 +3,7 @@
   --paper: light-dark(#fff, #16191b);
   --side: light-dark(#f1f4f3, #1d2123);
   --ink: light-dark(#1b2422, #e2e7e5);
+  --quote: light-dark(#4b5855, #b0bbb8);
   --soft: light-dark(#5a6865, #9aa8a4);
   --line: light-dark(#d9e0de, #333b3d);
   --mark: light-dark(#0b6b57, #6fcbb3);
@@ -98,28 +99,52 @@ h2 {
 }
 h2 .within { display: block; color: var(--soft); font-size: 0.8125rem; font-weight: 400; }
 
-.entry { margin-block: 0 2rem; scroll-margin-top: 2rem; }
-.entry .passage { cursor: copy; border-radius: 4px; }
-.entry .passage:hover { background: var(--tint); box-shadow: 0 0 0 0.5rem var(--tint); }
-.text { margin: 0; font: 1.125rem/1.6 var(--serif); white-space: pre-line; overflow-wrap: anywhere; }
-.note {
-  margin: 0.625rem 0 0;
-  padding-inline-start: 0.875rem;
-  border-inline-start: 3px solid var(--mark);
-  white-space: pre-wrap;
+/* A source's words are quoted and a little dim; the reader's own are plain. */
+.text {
+  margin: 0;
+  padding-inline-start: 1rem;
+  border-inline-start: 2px solid var(--line);
+  color: var(--quote);
+  font: italic 1.0625rem/1.65 var(--serif);
+  white-space: pre-line;
   overflow-wrap: anywhere;
 }
-.meta { display: flex; flex-wrap: wrap; gap: 0 1rem; margin-block-start: 0.5rem; color: var(--soft); font-size: 0.8125rem; }
-.meta button { color: var(--mark); }
-.meta button:hover { text-decoration: underline; }
+.note, .prose { font: 1.0625rem/1.6 var(--serif); overflow-wrap: anywhere; }
+.note { margin: 0.75rem 0 0; white-space: pre-wrap; }
 
-.cited { margin: 0.75rem 0 0; padding: 0.75rem 0.875rem; background: var(--side); border-radius: 6px; font-size: 0.875rem; }
-.cited h3 { margin: 0 0 0.375rem; font-size: 0.8125rem; font-weight: 600; color: var(--soft); }
+.entry { margin-block: 0 2.25rem; }
+.meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0 0.75rem; margin-block-start: 0.375rem; color: var(--soft); font-size: 0.75rem; }
+.copy { display: inline-grid; place-items: center; width: 1.5rem; height: 1.5rem; border-radius: 4px; color: var(--soft); vertical-align: middle; }
+.copy:hover { color: var(--mark); }
+.copy svg { width: 0.875rem; fill: none; stroke: currentColor; stroke-width: 1.25; stroke-linejoin: round; }
+
+.own { margin-block: 0 2.5rem; scroll-margin-top: 1rem; }
+.own h3 { margin: 0 0 0.5rem; font: 600 1.1875rem/1.35 var(--serif); }
+.own h3 a { color: inherit; text-decoration: none; }
+.own h3 a:hover { color: var(--mark); }
+.pos { margin-inline-start: 0.625rem; color: var(--soft); font: 0.8125rem var(--sans); }
+.prose > * { margin-block: 0 0.75rem; }
+.prose :is(h4, h5, h6) { margin-block: 1.25rem 0.375rem; font-size: 1.0625rem; }
+.prose :is(ul, ol) { padding-inline-start: 1.5rem; }
+.prose li > :is(ul, ol, p) { margin-block: 0.25rem; }
+.prose .todo { list-style: none; margin-inline-start: -1.25rem; }
+.prose blockquote { margin-inline: 0; padding-inline-start: 1rem; border-inline-start: 2px solid var(--line); color: var(--quote); font-style: italic; }
+.prose .callout { color: inherit; font-style: normal; }
+.prose .text + .text { margin-block-start: 0.75rem; }
+.prose pre { overflow-x: auto; font-size: 0.875rem; }
+.prose hr { border: 0; border-block-start: 1px solid var(--line); }
+.prose mark { background: var(--tint); color: inherit; }
+.unknown { color: var(--soft); }
+
+.cited { margin-block: 0.5rem 0; font-size: 0.875rem; }
+.entry .cited { padding-inline-start: 1rem; }
+.cited h3 { margin: 0 0 0.25rem; font-size: 0.8125rem; font-weight: 600; color: var(--soft); }
 .cited ul { margin: 0; padding: 0; list-style: none; }
-.cited li + li { margin-block-start: 0.75rem; }
-.cited p { margin: 0.125rem 0 0; overflow-wrap: anywhere; }
-.cited .here { color: var(--soft); }
-.cited a { font-weight: 600; text-decoration: none; }
+.cited li + li { margin-block-start: 0.5rem; }
+.cited p { margin: 0.125rem 0 0; color: var(--soft); overflow-wrap: anywhere; }
+.facts { margin-inline-start: 0.625rem; color: var(--soft); }
+.cited .here { font-style: italic; }
+.cited a { text-decoration: none; }
 .cited a:hover { text-decoration: underline; }
 
 .empty { margin-block-start: 2rem; }

@@ -47,6 +47,7 @@ fn made(archive: &Path, notes: Option<&Path>) -> Browse {
     browse(
         archive,
         notes,
+        None,
         &period,
         "2026-02-01T10:00:00Z".parse().unwrap(),
     )
@@ -168,6 +169,64 @@ fn every_citation_is_found_in_one_pass() {
     assert!(!b.notes.as_ref().unwrap().obsidian);
     fs::create_dir(notes.path().join(".obsidian")).unwrap();
     assert!(made(dir.path(), Some(notes.path())).notes.unwrap().obsidian);
+}
+
+#[test]
+fn a_note_with_the_source_in_its_front_matter_is_about_that_source() {
+    let dir = tempfile::tempdir().unwrap();
+    let notes = tempfile::tempdir().unwrap();
+    archive(dir.path(), vec![entry(1, "one", json!({}))]);
+    let note = |name: &str, front: &str, text: &str| {
+        fs::write(
+            notes.path().join(name),
+            format!("---\n{front}\n---\n\n{text}\n"),
+        )
+        .unwrap();
+    };
+    let source = format!("source: flor:source/{ORCHARD}");
+    for (name, pos) in [
+        ("End", "Conclusion 12min"),
+        ("Late", "Chapter 10"),
+        ("Hour", "ch 3b, 1h5"),
+        ("Half", "Chp3b: ~30min"),
+        ("Third", "\"Chp 3\""),
+        ("Nowhere 10", ""),
+        ("Nowhere 9", ""),
+    ] {
+        note(&format!("{name}.md"), &format!("{source}\npos: {pos}"), "");
+    }
+    note(
+        "First.md",
+        &format!(
+            "tags:\n  - a\nsource:\n  - '[Orchard](flor:source/{})'\npos: chp 1",
+            ORCHARD.to_uppercase()
+        ),
+        "# Mine\n\nA thought.",
+    );
+    // These only mention it.
+    note("Related.md", &format!("related: flor:source/{ORCHARD}"), "");
+    note("Linked.md", "source: a talk", &source);
+
+    let b = made(dir.path(), Some(notes.path()));
+    let about = &b.books[0].notes;
+    let names: Vec<_> = about.iter().map(|n| n.file.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "First.md",
+            "Third.md",
+            "Half.md",
+            "Hour.md",
+            "Late.md",
+            "Nowhere 9.md",
+            "Nowhere 10.md",
+            "End.md"
+        ]
+    );
+    assert_eq!(about[0].text, "# Mine\n\nA thought.");
+    assert_eq!(about[1].pos.as_deref(), Some("Chp 3"));
+    assert_eq!(about[5].pos, None);
+    assert_eq!(b.books[0].references.len(), 10);
 }
 
 #[test]

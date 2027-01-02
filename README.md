@@ -450,25 +450,39 @@ quote, a link or Markdown, is up to the tool that asked.
 
 ## Browsing your highlights
 
-`flor browse` makes a page to read your highlights in, and to see what you already
-wrote about them:
+`flor browse` makes a page to read your highlights in, together with what you wrote
+about them and about each source:
 
 ```bash
 flor browse --notes /path/to/notes --open
 ```
 
 - Highlights are listed by book, in the order of the book and under its chapters.
-- Click a highlight or its note to copy the `flor` block that cites it.
+- What a source says is quoted in italics. Your own words are in plain text.
+- The copy icon by a highlight copies the `flor` block that cites it. The one by the title
+  copies a link to the whole source, `[](flor:source/ID)`, for you to put your text in.
+- A note about a source can be read in full above its highlights. That is any note with
+  the source in its front matter:
+
+  ```yaml
+  source: flor:source/ID
+  pos: Chp 3, 13min
+  ```
+
+  `pos` is optional free text. The notes are in order of the chapter in it and of what
+  follows; those without a chapter number come last.
+- After those comes a list of every other note that links to the source or cites a
+  highlight from it.
 - Below each highlight is every note that cites it, with the text around the citation.
   A click opens the note, in Obsidian if the folder is a vault.
 - Find a source by title or author on the left. At the top, search the text of all
-  highlights and notes, or show only highlights with a note, those cited, or those whose
-  note isn't cited anywhere yet. The sources then show how many match.
+  highlights and notes, also those about a source, or show only highlights with a note,
+  those cited, or those whose note isn't cited anywhere yet. The sources then show how many match.
 - The contents on the right list the chapters of what is shown, not of the whole book.
 
-It is a single HTML file, which opens without a server. It holds your highlights and parts
-of your notes, so it is made in your cache folder where only you can read it, and it
-neither loads nor sends anything. You can't change anything in it either. It shows how
+It is a single HTML file, which opens without a server. It holds your highlights, your
+notes about sources and parts of other notes, so it is made in your cache folder where only
+you can read it, and it neither loads nor sends anything. You can't change anything in it either. It shows how
 things were when you made it, so run the command again after an import or after writing.
 `--out FILE` puts it elsewhere, and `--json` prints what it shows for another program.
 Set `FLOR_NOTES` to leave out `--notes`.

@@ -483,6 +483,26 @@ fn details_can_be_corrected_and_the_id_stays() {
 }
 
 #[test]
+fn notes_about_a_source_that_is_only_in_calibre_show_too() {
+    let w = World::new();
+    w.added(json!({"title": "Frost"}));
+    w.note(&format!("---\nsource: flor:source/{TALK}\n---\nA thought."));
+    let period = Period::new("Africa/Johannesburg", None, None).unwrap();
+    let titles = |library: Option<&std::path::Path>| -> Vec<(String, usize)> {
+        let (archive, notes) = (w.path("archive"), w.path("notes"));
+        let now = jiff::Timestamp::UNIX_EPOCH;
+        let page = browse(&archive, Some(&notes), library, &period, now).unwrap();
+        let books = page.books.into_iter();
+        books.map(|b| (b.book.title, b.notes.len())).collect()
+    };
+    assert_eq!(titles(None), []);
+    assert_eq!(
+        titles(Some(&w.path("library"))),
+        [("How Trees Talk".to_string(), 1)]
+    );
+}
+
+#[test]
 fn only_a_source_nothing_refers_to_can_be_taken_out() {
     let w = World::new();
     let id = w.added(json!({"title": "Frost"}));
@@ -495,6 +515,7 @@ fn only_a_source_nothing_refers_to_can_be_taken_out() {
     let page = browse(
         &w.path("archive"),
         Some(&w.path("notes")),
+        None,
         &period,
         jiff::Timestamp::UNIX_EPOCH,
     );

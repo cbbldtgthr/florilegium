@@ -230,6 +230,10 @@ enum Command {
         /// The folder of Markdown notes to search for citations
         #[arg(long, env = "FLOR_NOTES")]
         notes: Option<PathBuf>,
+        /// calibre library root, to show sources that have notes but no
+        /// highlights; defaults to [calibre] library in config.toml
+        #[arg(long, env = "FLOR_CALIBRE_LIBRARY")]
+        library: Option<PathBuf>,
         /// The file to make [default: florilegium/browse.html in
         /// $XDG_CACHE_HOME or ~/.cache]
         #[arg(long, value_name = "FILE", conflicts_with = "json")]
@@ -629,11 +633,12 @@ fn main() -> ExitCode {
         Command::Browse {
             archive,
             notes,
+            library,
             out,
             open,
             config,
             json,
-        } => match run_browse(&archive, notes, out, open, config.as_deref(), json) {
+        } => match run_browse(&archive, notes, library, out, open, config.as_deref(), json) {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
                 eprintln!("{e}");
@@ -1140,6 +1145,7 @@ fn run_highlights(
 fn run_browse(
     archive: &Path,
     notes: Option<PathBuf>,
+    library: Option<PathBuf>,
     out: Option<PathBuf>,
     open: bool,
     config: Option<&Path>,
@@ -1152,7 +1158,14 @@ fn run_browse(
             "no notes folder given, so the page won't show what cites a highlight; pass --notes"
         );
     }
-    let found = browse::browse(archive, notes.as_deref(), &period, jiff::Timestamp::now())?;
+    let library = library.or(config.calibre.library);
+    let found = browse::browse(
+        archive,
+        notes.as_deref(),
+        library.as_deref(),
+        &period,
+        jiff::Timestamp::now(),
+    )?;
     if json {
         println!(
             "{}",
