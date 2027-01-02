@@ -461,7 +461,8 @@ enum SourceCommand {
     /// Add sources, and get an ID and a link for each. Reads one JSON object per
     /// line: `title`, and optionally `kind` (book, video, article...),
     /// `subtitle`, `authors` (a list), `published`, `first_published`, `isbn`,
-    /// `youtube` and `url`. One with a known ISBN, video or address gives the
+    /// `youtube`, `url` and `created` (the day you first noted it; today if left
+    /// out, null if unknown). One with a known ISBN, video or address gives the
     /// source there is. If only its name is like another's, it isn't added;
     /// use that source, or give `"new": true`. Exits 1 if a line needs attention
     Add {
@@ -1555,7 +1556,12 @@ fn run_source(command: SourceCommand) -> Result<ExitCode, String> {
             }
             let input = read_input(file)?;
             let changes = match &command {
-                SourceCommand::Add { .. } => add_sources(&input, stores, *dry_run)?,
+                SourceCommand::Add { .. } => {
+                    let tz = jiff::tz::TimeZone::get(&config.parse_config().timezone)
+                        .map_err(|e| e.to_string())?;
+                    let today = jiff::Timestamp::now().to_zoned(tz).date();
+                    add_sources(&input, stores, today, *dry_run)?
+                }
                 _ => edit(&input, stores, *dry_run)?,
             };
             return Ok(print_source_changes(&changes, *dry_run, json));

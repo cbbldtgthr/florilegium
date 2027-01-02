@@ -297,14 +297,15 @@ software you use later.
 ```json
 {"version":1,"queried":"11111111-…","status":"found","id":"11111111-…","kind":"book",
  "title":"The Orchard Ledger","subtitle":null,"short_title":null,"authors":["Mara Penn"],
- "published":"2019","first_published":null,"identifiers":{"isbn":"9780306406157"},
+ "published":"2019","first_published":null,"created":"2026-02-01","identifiers":{"isbn":"9780306406157"},
  "formats":["EPUB"],"highlights":2,"calibre_uuid":"11111111-…","in_calibre":true,
  "open":"calibre://show-book/My_Library/7","web":null,
  "link":"[The Orchard Ledger](flor:source/11111111-…)"}
 ```
 
 `status` is `found` or `unknown`. `open` shows the book in calibre, and is null if
-calibre doesn't have it. `web` is its address on the web. `flor highlights --book ID`
+calibre doesn't have it. `web` is its address on the web. `created` is the day you first
+noted the source, where known. `flor highlights --book ID`
 lists its highlights.
 
 ### Sources calibre doesn't have yet
@@ -318,7 +319,8 @@ is needed:
 {"kind":"video","title":"Why Hedges Move","authors":["Field Channel"],"youtube":"abcDEF_-123","url":"https://youtu.be/abcDEF_-123"}
 ```
 
-There is also `first_published`. Try it with `--dry-run` first. Each line gets a
+There is also `first_published`, and `created`: the day you first noted it, such as
+`2022-12-25`. Without one that is today, and null says you don't know. Try it with `--dry-run` first. Each line gets a
 `status`:
 
 - `added`, with its `id` and `link`.

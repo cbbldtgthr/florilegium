@@ -143,6 +143,7 @@ fn apply(book: &mut Book, given: &Map<String, Value>) -> Result<(), String> {
             "subtitle" => details.subtitle = text()?,
             "published" => details.published = date(field, value)?,
             "first_published" => details.first_published = date(field, value)?,
+            "created" => details.created = day(field, value)?,
             ISBN | YOUTUBE | URL => {
                 let clean = match text()? {
                     None => None,
@@ -189,6 +190,14 @@ fn authors(value: &Value) -> Result<Vec<String>, String> {
         }
     }
     Ok(out)
+}
+
+fn day(field: &str, value: &Value) -> Result<Option<String>, String> {
+    match date(field, value) {
+        Ok(Some(d)) if d.len() != 10 => Err(()),
+        other => other.map_err(|_| ()),
+    }
+    .map_err(|()| format!("`{field}` has to be a day, like 2019-05-01"))
 }
 
 /// A year, as a number or text, a month or a day.

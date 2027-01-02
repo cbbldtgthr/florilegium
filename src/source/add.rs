@@ -1,5 +1,6 @@
 //! `source add`: sources get an ID, and so a link, before calibre has them.
 
+use jiff::civil::Date;
 use serde_json::Value;
 
 use super::matching::Profile;
@@ -9,7 +10,8 @@ use crate::sources::{Source, of_record};
 
 /// Add every source in `input`, one JSON object per line. Each line also sees
 /// the ones before it. A line that can't be used doesn't stop the others.
-pub fn add(input: &str, stores: Stores, dry_run: bool) -> Result<Vec<Change>, String> {
+/// `today` is the day a source is created on if its line doesn't say.
+pub fn add(input: &str, stores: Stores, today: Date, dry_run: bool) -> Result<Vec<Change>, String> {
     let mut archive = Archive::load(stores.archive)?;
     let mut known: Vec<Source> = stores.sources(&archive)?.all();
     let mut profiles: Vec<Profile> = known.iter().map(Profile::of).collect();
@@ -19,7 +21,7 @@ pub fn add(input: &str, stores: Stores, dry_run: bool) -> Result<Vec<Change>, St
             continue;
         }
         let mut change = Change::on(i + 1);
-        match read(line) {
+        match read(line, today) {
             Err(e) => change.error = Some(e),
             Ok((book, anyway)) => {
                 let wanted = of_record(&book);
@@ -64,7 +66,7 @@ pub fn add(input: &str, stores: Stores, dry_run: bool) -> Result<Vec<Change>, St
 }
 
 /// A line of input as a record, and whether to add it though names are alike.
-fn read(line: &str) -> Result<(Book, bool), String> {
+fn read(line: &str, today: Date) -> Result<(Book, bool), String> {
     let mut given = object(line)?;
     let anyway = match given.remove("new") {
         None | Some(Value::Null) => false,
@@ -74,6 +76,10 @@ fn read(line: &str) -> Result<(Book, bool), String> {
     if !given.contains_key("title") {
         return Err("no `title`".into());
     }
+    // Null says that the day isn't known.
+    given
+        .entry("created")
+        .or_insert_with(|| today.to_string().into());
     let mut book = Book::default();
     apply(&mut book, &given)?;
     // Both are ours from the start, also when there are no authors yet.

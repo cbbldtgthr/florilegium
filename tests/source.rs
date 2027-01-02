@@ -22,6 +22,7 @@ use rusqlite::Connection;
 use serde_json::{Value, json};
 
 const LEDGER: &str = "11111111-2222-4333-8444-555555555555";
+const TODAY: jiff::civil::Date = jiff::civil::date(2026, 2, 1);
 const TALK: &str = "22222222-2222-4333-8444-555555555555";
 
 struct World(tempfile::TempDir);
@@ -73,7 +74,7 @@ impl World {
     }
 
     fn add(&self, lines: &[Value]) -> Vec<Change> {
-        self.with(|s| add(&jsonl(lines), s, false)).unwrap()
+        self.with(|s| add(&jsonl(lines), s, TODAY, false)).unwrap()
     }
 
     /// Adds one source, which has to work, and gives its ID.
@@ -154,7 +155,7 @@ fn a_source_gets_a_link_before_calibre_has_it() {
         "youtube": "https://youtu.be/abcDEF_-123", "url": "https://youtu.be/abcDEF_-123"});
     let lines = [book, video, json!({"title": "Only a Title"})];
     // A dry run writes nothing, and gives the same IDs.
-    let dry = w.with(|s| add(&jsonl(&lines), s, true)).unwrap();
+    let dry = w.with(|s| add(&jsonl(&lines), s, TODAY, true)).unwrap();
     assert_eq!(w.files(), 0);
     let added = w.add(&lines);
     assert_eq!((&dry, statuses(&added)), (&added, vec!["added"; 3]));
@@ -269,7 +270,7 @@ fn a_line_that_cannot_be_used_says_why_and_stops_no_other() {
         "",
         r#"{"title": "fine", "isbn": null, "authors": null, "kind": ""}"#,
     ];
-    let changes = w.with(|s| add(&input.join("\n"), s, false)).unwrap();
+    let changes = w.with(|s| add(&input.join("\n"), s, TODAY, false)).unwrap();
     assert_eq!(changes.len(), 12);
     let (last, wrong) = changes.split_last().unwrap();
     assert!(
@@ -479,6 +480,46 @@ fn details_can_be_corrected_and_the_id_stays() {
         (w.files(), w.source(TALK).kind.as_deref()),
         (1, Some("video"))
     );
+    w.sound();
+}
+
+#[test]
+fn a_source_knows_the_day_it_was_first_noted() {
+    let w = World::new();
+    let day = |id: &str| w.source(id).created;
+    let frost = w.added(json!({"title": "Frost", "created": "2022-12-25"}));
+    assert_eq!(day(&frost).as_deref(), Some("2022-12-25"));
+    let hedges = w.added(json!({"title": "Hedges"}));
+    assert_eq!(day(&hedges).as_deref(), Some("2026-02-01"));
+    assert_eq!(
+        day(&w.added(json!({"title": "Bees", "created": null}))),
+        None
+    );
+    for wrong in [
+        json!("2022"),
+        json!("2022-12"),
+        json!("2022-02-30"),
+        json!(5),
+    ] {
+        let line = json!({"title": "Wasps", "created": wrong});
+        let c = w.add(&[line]).remove(0);
+        assert!(c.error.unwrap().contains("has to be a day"), "{wrong}");
+    }
+    // Adding it again doesn't move the day, but it can be corrected.
+    let isbn = json!({"id": frost, "isbn": "978-0-8044-2957-3"});
+    w.edit(isbn);
+    let again = w.add(&[json!({"title": "Frost", "isbn": "978-0-8044-2957-3"})]);
+    assert_eq!(statuses(&again), ["exists"]);
+    assert_eq!(day(&frost).as_deref(), Some("2022-12-25"));
+    w.edit(json!({"id": hedges, "created": "2023-03-04"}));
+    assert_eq!(day(&hedges).as_deref(), Some("2023-03-04"));
+
+    // calibre's book gets one too, and the earlier day stays when they join.
+    assert_eq!(day(TALK), None);
+    w.edit(json!({"id": TALK, "created": "2021-01-02"}));
+    assert_eq!(day(TALK).as_deref(), Some("2021-01-02"));
+    w.connect(&frost, TALK).unwrap();
+    assert_eq!(day(&frost).as_deref(), Some("2021-01-02"));
     w.sound();
 }
 

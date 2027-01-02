@@ -76,6 +76,10 @@ pub struct Details {
     pub published: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub first_published: Option<String>,
+    /// The day the user first noted the source, `YYYY-MM-DD`. Only given by hand
+    /// or by `flor source add`: no import knows it, so none sets it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub created: Option<String>,
     /// By type: `isbn`, `youtube` or `url`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub identifiers: BTreeMap<String, String>,
@@ -213,6 +217,12 @@ impl Book {
             fill(&mut to.subtitle, &from.subtitle);
             fill(&mut to.published, &from.published);
             fill(&mut to.first_published, &from.first_published);
+            // It was first noted on the earlier of the two days.
+            to.created = [&to.created, &from.created]
+                .into_iter()
+                .flatten()
+                .min()
+                .cloned();
             to.own.extend(from.own.iter().cloned());
             for (k, v) in &from.identifiers {
                 to.identifiers.entry(k.clone()).or_insert(v.clone());

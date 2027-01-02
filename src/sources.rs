@@ -46,6 +46,8 @@ pub struct Source {
     /// A year, month or day.
     pub published: Option<String>,
     pub first_published: Option<String>,
+    /// The day the user first noted it, `YYYY-MM-DD`, where known.
+    pub created: Option<String>,
     /// By type, e.g. `isbn`: calibre's, and those given here.
     pub identifiers: BTreeMap<String, String>,
     /// The formats calibre holds, e.g. `EPUB`.
@@ -227,6 +229,7 @@ fn source(own: Option<&Book>, calibre: Option<&CalibreBook>) -> Source {
         authors: authors.unwrap_or_default(),
         published: details.published,
         first_published: details.first_published,
+        created: details.created,
         web: web_address(&identifiers),
         identifiers,
         formats: calibre.map_or_else(Vec::new, |b| b.formats.keys().cloned().collect()),
