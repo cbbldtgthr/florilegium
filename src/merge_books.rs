@@ -36,7 +36,17 @@ pub fn merge_books(
     if keep_i == absorb_i {
         return Err(format!("{keep} and {absorb} are the same file"));
     }
+    let mut report = merge(&mut archive, keep_i, absorb_i)?;
+    report.saved = archive.save(dry_run)?;
+    Ok(report)
+}
 
+/// The same, in memory: `absorb_i` leaves the archive, and later books move up.
+pub fn merge(
+    archive: &mut Archive,
+    keep_i: usize,
+    absorb_i: usize,
+) -> Result<MergeBooksReport, String> {
     let (k, a) = (&archive.books[keep_i].data, &archive.books[absorb_i].data);
     if let (Some(ku), Some(au)) = (&k.book.calibre_uuid, &a.book.calibre_uuid)
         && ku != au
@@ -77,33 +87,22 @@ pub fn merge_books(
         .filter(|t| !book.kindle_titles.contains(t))
         .cloned()
         .collect();
-    book.kindle_titles
-        .extend(added_kindle_titles.iter().cloned());
-    let took_calibre_uuid = match (&book.calibre_uuid, &absorbed.data.book.calibre_uuid) {
-        (None, Some(u)) => {
-            book.calibre_uuid = Some(u.clone());
-            Some(u.clone())
-        }
-        _ => None,
+    let took_calibre_uuid = match &book.calibre_uuid {
+        None => absorbed.data.book.calibre_uuid.clone(),
+        Some(_) => None,
     };
-    if book.short_title.is_none() {
-        book.short_title = absorbed.data.book.short_title.clone();
-    }
-    for (k, v) in &absorbed.data.book.other {
-        book.other.entry(k.clone()).or_insert_with(|| v.clone());
-    }
+    book.absorb(&absorbed.data.book);
     let moved_entries = absorbed.data.entries.len();
     kept.data.entries.extend(absorbed.data.entries);
     let kept_name = kept.file_name.clone();
 
-    let saved = archive.save(dry_run)?;
     Ok(MergeBooksReport {
         kept: kept_name,
         absorbed: absorbed.file_name,
         moved_entries,
         added_kindle_titles,
         took_calibre_uuid,
-        saved,
+        saved: SaveReport::default(),
     })
 }
 

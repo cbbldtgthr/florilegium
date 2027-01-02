@@ -153,15 +153,16 @@ fn shared_calibre_books_and_title_keys_are_reported() {
     let dir = archive_with_an_edit();
     edit(dir.path(), |a| {
         for b in &mut a.books {
-            b.data.book.calibre_uuid = Some("same-calibre-book".into());
+            b.data.book.calibre_uuid = Some("11111111-2222-4333-8444-555555555555".into());
             b.data.book.kindle_titles.push(BOOK.into());
         }
     });
     let issues = check(dir.path());
     let m = messages(&issues);
     assert!(
-        m.iter()
-            .any(|m| m.starts_with("calibre book same-calibre-book is claimed by 2 files")),
+        m.iter().any(|m| m.starts_with(
+            "calibre book 11111111-2222-4333-8444-555555555555 is claimed by 2 files"
+        )),
         "{issues:#?}"
     );
     assert!(
@@ -254,6 +255,10 @@ fn clipping(dir: &Path, id: &str, show_deleted: bool) -> serde_json::Value {
 fn the_public_clipping_shape_is_pinned() {
     let dir = archive_with_an_edit();
     let (id, aliases) = ids(dir.path(), "The orchard keeps");
+    let Lookup::Found(found) = resolve(dir.path(), &id).unwrap() else {
+        panic!("it is there");
+    };
+    let source = found.book.id;
     edit(dir.path(), |a| {
         entry_mut(a, "The orchard keeps").calibre.insert(
             "EPUB".into(),
@@ -269,7 +274,7 @@ fn the_public_clipping_shape_is_pinned() {
             "queried": aliases[0],
             "status": "found",
             "id": id,
-            "book": {"short_title": null, "title": "The Orchard Ledger", "authors": ["Penn, Mara"], "calibre_uuid": null},
+            "book": {"id": source, "short_title": null, "title": "The Orchard Ledger", "authors": ["Penn, Mara"], "calibre_uuid": null},
             "chapter": ["Part One", "Rings"],
             "type": "highlight",
             "text": EXTENDED,

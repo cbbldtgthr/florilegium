@@ -97,7 +97,9 @@ pub fn browse(
     for b in &archive.books {
         let live = b.data.entries.iter().filter(|e| !e.deleted);
         let (placed, unplaced) = in_book_order(live);
-        if placed.is_empty() && unplaced.is_empty() {
+        // A source can have notes that link to it and no highlights.
+        let linked = refs.sources.remove(&b.data.book.id).unwrap_or_default();
+        if placed.is_empty() && unplaced.is_empty() && linked.is_empty() {
             continue;
         }
         let title = flat(b.data.book.cited_as());
@@ -123,13 +125,10 @@ pub fn browse(
         {
             entries.push(entry(e, known)?);
         }
-        let uuid = b.data.book.calibre_uuid.as_ref().map(|u| u.to_lowercase());
         books.push(BrowseBook {
             book: BookRef::of(b),
             entries,
-            references: uuid
-                .and_then(|u| refs.sources.get(&u).cloned())
-                .unwrap_or_default(),
+            references: linked,
         });
     }
     books.sort_by_key(|b| (b.book.title.to_lowercase(), b.book.file.clone()));

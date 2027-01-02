@@ -1,5 +1,5 @@
 #!/bin/sh
-# Fuzzy-find a source in the calibre library with fzf, print a Markdown link
+# Fuzzy-find a source in the archive or calibre with fzf, print a Markdown link
 # that cites it, and copy the link to the clipboard.
 #
 #     just_scripts/find_source.sh [QUERY...]

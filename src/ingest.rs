@@ -9,6 +9,7 @@ use crate::archive::{Archive, Book, BookFile, SaveReport};
 use crate::calibre::db::{Library, VIEWER_USER, VIEWER_USER_TYPE};
 use crate::calibre::{self, Skip};
 use crate::config::Config;
+use crate::derive::books::Fingerprint;
 use crate::id::{EntryKind, key_v1};
 use crate::kindle::parse::{Parsed, parse};
 use crate::kindle::replay::replay;
@@ -96,8 +97,51 @@ pub struct IngestReport {
     pub orphan_notes: Vec<(String, usize, String)>,
     /// (book title, line of the highlight) where several notes were joined.
     pub joined_notes: Vec<(String, usize)>,
+    /// (Kindle title line, book file) where a new book turned out to be a source
+    /// that was waiting without highlights.
+    pub joined_sources: Vec<(String, String)>,
     pub warnings: Vec<String>,
     pub saved: SaveReport,
+}
+
+enum InInbox {
+    Yes(usize),
+    /// Alike, but not enough to decide.
+    Maybe(usize),
+    No,
+}
+
+/// The source without highlights that a book new from the Kindle is, by the
+/// rules that find a Kindle book in calibre.
+fn inbox_source(archive: &Archive, title: &str, authors: &[String], config: &Config) -> InInbox {
+    let rules = config.derive_config().book_match;
+    let wanted = Fingerprint::of(title, authors);
+    let mut scored: Vec<(f64, bool, usize)> = Vec::new();
+    for (i, b) in archive.books.iter().enumerate() {
+        let b = &b.data.book;
+        let details = b
+            .details
+            .as_ref()
+            .filter(|_| b.calibre_uuid.is_none() && b.kindle_titles.is_empty());
+        let kind = details.map(|d| d.kind.as_deref().unwrap_or("book"));
+        if kind == Some("book") {
+            let it = Fingerprint::of(&b.title, &b.authors);
+            let sure = wanted.has_authors() && it.has_authors();
+            scored.push((wanted.score(&it), sure, i));
+        }
+    }
+    scored.sort_by(|a, b| b.0.total_cmp(&a.0));
+    match scored.as_slice() {
+        [(best, sure, i), rest @ ..] if *best >= rules.threshold => {
+            let stands_out = rest.first().is_none_or(|r| best - r.0 >= rules.margin);
+            if *sure && stands_out {
+                InInbox::Yes(*i)
+            } else {
+                InInbox::Maybe(*i)
+            }
+        }
+        _ => InInbox::No,
+    }
 }
 
 pub fn ingest_clippings(
@@ -114,6 +158,7 @@ pub fn ingest_clippings(
     let mut reports = Vec::new();
     let mut orphan_notes = Vec::new();
     let mut joined_notes = Vec::new();
+    let mut joined_sources = Vec::new();
     let mut warnings = Vec::new();
 
     for book in &books {
@@ -142,28 +187,48 @@ pub fn ingest_clippings(
                 files.join(", ")
             ));
         }
-        let new_file = matching.is_empty();
-        let index = match matching.first() {
-            Some(&i) => i,
+        let authors: Vec<String> = first
+            .author
+            .as_deref()
+            .map(|a| {
+                a.split(';')
+                    .map(str::trim)
+                    .filter(|a| !a.is_empty())
+                    .map(String::from)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let in_inbox = if matching.is_empty() {
+            inbox_source(&archive, &first.title, &authors, config)
+        } else {
+            InInbox::No
+        };
+        if let InInbox::Maybe(i) = in_inbox {
+            warnings.push(format!(
+                "{:?} may be the source {:?}, which has no highlights yet. If so, join them: merge-books {} and the new file.",
+                book.title_lines[0], archive.books[i].data.book.title, archive.books[i].file_name
+            ));
+        }
+        if let InInbox::Yes(i) = in_inbox {
+            joined_sources.push((
+                book.title_lines[0].clone(),
+                archive.books[i].file_name.clone(),
+            ));
+        }
+        let found = match in_inbox {
+            InInbox::Yes(i) => Some(i),
+            _ => matching.first().copied(),
+        };
+        let new_file = found.is_none();
+        let index = match found {
+            Some(i) => i,
             None => {
-                let authors = first
-                    .author
-                    .as_deref()
-                    .map(|a| {
-                        a.split(';')
-                            .map(str::trim)
-                            .filter(|a| !a.is_empty())
-                            .map(String::from)
-                            .collect()
-                    })
-                    .unwrap_or_default();
                 let meta = Book {
                     title: first.title.clone(),
                     authors,
                     kindle_titles: Vec::new(),
                     calibre_uuid: None,
-                    short_title: None,
-                    other: Default::default(),
+                    ..Book::default()
                 };
                 archive.add_book(meta, &book.key);
                 archive.books.len() - 1
@@ -210,6 +275,7 @@ pub fn ingest_clippings(
         books: reports,
         orphan_notes,
         joined_notes,
+        joined_sources,
         warnings,
         saved,
     })
@@ -300,8 +366,7 @@ pub fn ingest_calibre(
                     authors: book.authors.clone(),
                     kindle_titles: Vec::new(),
                     calibre_uuid: Some(uuid.clone()),
-                    short_title: None,
-                    other: Default::default(),
+                    ..Book::default()
                 };
                 archive.add_book(meta, &format!("calibre:{uuid}"));
                 archive.books.len() - 1

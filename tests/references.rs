@@ -37,6 +37,7 @@ impl World {
                 "CREATE TABLE books (id INTEGER PRIMARY KEY, title TEXT, path TEXT, uuid TEXT);
                  CREATE TABLE authors (id INTEGER PRIMARY KEY, name TEXT);
                  CREATE TABLE books_authors_link (id INTEGER PRIMARY KEY, book INTEGER, author INTEGER);
+                 CREATE TABLE identifiers (id INTEGER PRIMARY KEY, book INTEGER, type TEXT, val TEXT);
                  CREATE TABLE data (id INTEGER PRIMARY KEY, book INTEGER, format TEXT, name TEXT);
                  INSERT INTO books VALUES (7, 'The Orchard Ledger', 'a', '{ORCHARD}'), (8, 'A Talk [on trees]', 'b', '{TALK}');
                  INSERT INTO authors VALUES (1, 'Mara Penn');
@@ -112,7 +113,7 @@ fn everything_in_calibre_is_a_source_with_or_without_highlights() {
     );
     assert_eq!(
         all[0].line(),
-        format!("{TALK}\tA Talk [on trees]\t\t[A Talk \\[on trees\\]](flor:source/{TALK})\t")
+        format!("{TALK}\tA Talk [on trees]\t\t[A Talk \\[on trees\\]](flor:source/{TALK})\t\t")
     );
 }
 

@@ -53,7 +53,7 @@ const found = (id, extra = {}) => ({
   queried: id,
   status: "found",
   id,
-  book: { title: "The Orchard Ledger", calibre_uuid: ORCHARD },
+  book: { title: "The Orchard Ledger", id: ORCHARD },
   chapter: ["Part One", "Rings"],
   text: "The orchard keeps two ledgers",
   note: null,
@@ -127,7 +127,7 @@ test("a title that isn't the book's is reported next to the quote", async () => 
 });
 
 test("a book's short title will do too, and the full one is still shown", async () => {
-  const book = { title: "The Orchard Ledger: A Year of Trees", short_title: "Orchard", calibre_uuid: ORCHARD };
+  const book = { title: "The Orchard Ledger: A Year of Trees", short_title: "Orchard", id: ORCHARD };
   const { drawn } = await draw("a Orchard\nb The Orchard Ledger: A Year of Trees\nc The Orchard", [
     found("a", { book }),
     found("b", { book }),
@@ -136,6 +136,21 @@ test("a book's short title will do too, and the full one is still shown", async 
   assert.equal(drawn.filter(([cls]) => cls === "flor-problem").length, 1);
   assert.match(drawn.find(([cls]) => cls === "flor-problem")[1], /“The Orchard”/);
   assert.match(drawn[1][1], /^The Orchard Ledger: A Year of Trees/);
+});
+
+test("the panel says where a source can be opened", () => {
+  const plugin = new FlorilegiumPlugin();
+  const shown = (extra) => {
+    const el = new El();
+    const source = { authors: [], highlights: 1, open: null, web: null, calibre_uuid: null, ...extra };
+    FlorilegiumPlugin.ReferencesPanel.prototype.drawSource.call({ plugin }, el, { status: "found", title: "Frost" }, source);
+    return el.drawn().at(-1)[1];
+  };
+  assert.equal(shown({}), "1 highlight · not in calibre yet");
+  assert.equal(shown({ calibre_uuid: ORCHARD }), "1 highlight · no longer in calibre");
+  assert.equal(shown({ open: "calibre://x", calibre_uuid: ORCHARD }), "1 highlight · Open in calibre");
+  assert.equal(shown({ web: "https://example.org" }), "1 highlight · not in calibre yet · Open on the web");
+  assert.equal(shown({ web: "javascript:alert(1)" }), "1 highlight · not in calibre yet");
 });
 
 test("when flor can't answer, the block shows why and what it cites", async () => {
@@ -153,7 +168,7 @@ test("when flor can't answer, the block shows why and what it cites", async () =
 test("a drawn highlight leads to the notes that refer to its source, and to it", async () => {
   const { shown } = await draw("old\nb", [
     found("old", { id: "new" }),
-    found("b", { book: { title: "The Orchard Ledger", calibre_uuid: null } }),
+    found("b", { book: { title: "The Orchard Ledger" } }),
   ]);
   assert.deepEqual(shown, [ORCHARD, "new", "b"]);
 });

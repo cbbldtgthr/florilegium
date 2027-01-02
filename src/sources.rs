@@ -1,28 +1,29 @@
 //! `sources`: the books, articles and videos a note can cite as a whole.
 //!
-//! Everything in the calibre library is a source, with or without highlights.
-//! It goes by calibre's book UUID, which outlasts new files, new titles and a
-//! rebuilt library. A source that has left calibre still resolves from the
-//! archive if it has highlights there.
+//! A source goes by its own ID, which the archive keeps. One that calibre had
+//! first has the same ID there; one that calibre doesn't have yet (the inbox)
+//! got its ID here and keeps it once it is in calibre. So links never depend on
+//! calibre, and the archive alone can say what most of them mean.
 //!
 //! [`Source`] is a public shape other tools integrate against, versioned the
 //! way [`crate::resolve::Clipping`] is.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 use serde::Serialize;
 use uuid::Uuid;
 
-use crate::archive::{Archive, EntryType};
+use crate::archive::{Archive, Book, EntryType};
 use crate::calibre::db::{CalibreBook, Library};
+use crate::identifiers::web_address;
 use crate::list::flat;
 
 /// Bumped when a [`Source`] field changes meaning or is removed; adding a
 /// field does not bump it.
 pub const SOURCE_VERSION: u32 = 1;
 
-/// What a link to a source starts with, before the UUID.
+/// What a link to a source starts with, before the ID.
 pub const LINK_PREFIX: &str = "flor:source/";
 
 /// Every field is always present, null or empty when it does not apply.
@@ -33,114 +34,213 @@ pub struct Source {
     pub queried: String,
     /// `found` or `unknown`.
     pub status: &'static str,
-    /// calibre's UUID for it.
+    /// The source's own ID, which can differ from the one asked for.
     pub id: Option<String>,
+    /// E.g. `book`, `video` or `article`, where known.
+    pub kind: Option<String>,
     pub title: Option<String>,
+    pub subtitle: Option<String>,
     /// What `link` calls it, if it has a short title.
     pub short_title: Option<String>,
     pub authors: Vec<String>,
+    /// A year, month or day.
+    pub published: Option<String>,
+    pub first_published: Option<String>,
+    /// By type, e.g. `isbn`: calibre's, and those given here.
+    pub identifiers: BTreeMap<String, String>,
     /// The formats calibre holds, e.g. `EPUB`.
     pub formats: Vec<String>,
     /// How many highlights the archive has from it.
     pub highlights: usize,
-    /// Shows it in calibre; null if calibre no longer has it.
+    /// Which calibre book it is, also if calibre no longer has it.
+    pub calibre_uuid: Option<String>,
+    /// False for a source in the inbox.
+    pub in_calibre: bool,
+    /// Shows it in calibre; null if calibre doesn't have it.
     pub open: Option<String>,
+    /// Its address on the web, where known.
+    pub web: Option<String>,
     /// A Markdown link that cites it, ready to paste.
     pub link: Option<String>,
 }
 
 /// The calibre library and the archive, read once for many lookups.
 pub struct Sources {
-    library_name: String,
-    calibre: BTreeMap<String, CalibreBook>,
-    archived: BTreeMap<String, Archived>,
-}
-
-#[derive(Default)]
-struct Archived {
-    title: String,
-    short_title: Option<String>,
-    authors: Vec<String>,
-    highlights: usize,
+    /// In title order.
+    all: Vec<Source>,
+    /// Every ID that leads to a source, in lower case.
+    by_id: HashMap<String, usize>,
 }
 
 impl Sources {
     pub fn load(library: &Path, archive: &Path) -> Result<Sources, String> {
-        let calibre = Library::open(library)?
-            .books()?
-            .into_values()
-            .filter_map(|b| Some((b.uuid.as_ref()?.to_lowercase(), b)))
-            .collect();
-        let mut archived: BTreeMap<String, Archived> = BTreeMap::new();
-        for b in &Archive::load(archive)?.books {
-            let Some(uuid) = &b.data.book.calibre_uuid else {
-                continue;
-            };
-            let a = archived.entry(uuid.to_lowercase()).or_default();
-            a.title = b.data.book.title.clone();
-            if a.short_title.is_none() {
-                a.short_title = b.data.book.short_title.clone();
+        Sources::of(&Archive::load(archive)?, Some(library), None)
+    }
+
+    /// Every source in the archive, and with a `library` everything in calibre.
+    /// `kind_column` is the calibre column that says what each item is.
+    pub fn of(
+        archive: &Archive,
+        library: Option<&Path>,
+        kind_column: Option<&str>,
+    ) -> Result<Sources, String> {
+        let mut books: BTreeMap<String, CalibreBook> = BTreeMap::new();
+        let mut kinds = BTreeMap::new();
+        let mut library_name = String::new();
+        if let Some(path) = library {
+            let library = Library::open(path)?;
+            books = library
+                .books()?
+                .into_values()
+                .filter_map(|b| Some((b.uuid.as_ref()?.to_lowercase(), b)))
+                .collect();
+            if let Some(column) = kind_column {
+                kinds = library.column(column)?;
             }
-            a.authors = b.data.book.authors.clone();
-            a.highlights += b
+            // The folder may be given as `.` or through a link.
+            let root = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+            if let Some(n) = root.file_name() {
+                library_name = n.to_string_lossy().into_owned();
+            }
+        }
+        let describe = |own: Option<&Book>, book: Option<&CalibreBook>| {
+            let mut s = source(own, book);
+            if let Some(b) = book {
+                s.open = Some(show_in_calibre(&library_name, b.id));
+                if s.kind.is_none() {
+                    s.kind = kinds.get(&b.id).map(|k| k.trim().to_lowercase());
+                }
+            }
+            s
+        };
+
+        let mut all: Vec<Source> = Vec::new();
+        let mut by_id: HashMap<String, usize> = HashMap::new();
+        for file in &archive.books {
+            let b = &file.data.book;
+            let calibre = b.calibre_uuid.as_ref().map(|u| u.to_lowercase());
+            // Several files can hold one source; `check` reports them.
+            let i = *by_id.entry(b.id.to_lowercase()).or_insert_with(|| {
+                all.push(describe(
+                    Some(b),
+                    calibre.as_ref().and_then(|u| books.get(u)),
+                ));
+                all.len() - 1
+            });
+            if all[i].short_title.is_none() {
+                all[i].short_title = b.short_title.clone();
+            }
+            all[i].highlights += file
                 .data
                 .entries
                 .iter()
                 .filter(|e| !e.deleted && e.kind == EntryType::Highlight)
                 .count();
+            for id in b.ids() {
+                by_id.entry(id.to_lowercase()).or_insert(i);
+            }
         }
-        // The folder may be given as `.` or through a link.
-        let root = library
-            .canonicalize()
-            .unwrap_or_else(|_| library.to_path_buf());
-        Ok(Sources {
-            library_name: root
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default(),
-            calibre,
-            archived,
-        })
+        for (uuid, book) in &books {
+            by_id.entry(uuid.clone()).or_insert_with(|| {
+                all.push(describe(None, Some(book)));
+                all.len() - 1
+            });
+        }
+
+        for s in &mut all {
+            let name = s.short_title.as_ref().or(s.title.as_ref());
+            s.link = name.zip(s.id.as_ref()).map(|(name, id)| link(name, id));
+        }
+        let mut order: Vec<usize> = (0..all.len()).collect();
+        order.sort_by_key(|&i| {
+            let title = all[i].title.as_ref().map(|t| t.to_lowercase());
+            (title, all[i].id.clone())
+        });
+        let mut place = vec![0; all.len()];
+        for (new, &old) in order.iter().enumerate() {
+            place[old] = new;
+        }
+        for i in by_id.values_mut() {
+            *i = place[*i];
+        }
+        let all = order.iter().map(|&i| all[i].clone()).collect();
+        Ok(Sources { all, by_id })
     }
 
-    /// Everything in the calibre library, in title order.
+    /// Every source, in title order.
     pub fn all(&self) -> Vec<Source> {
-        let mut out: Vec<Source> = self.calibre.keys().map(|id| self.lookup(id)).collect();
-        out.sort_by_key(|s| (s.title.as_ref().map(|t| t.to_lowercase()), s.id.clone()));
-        out
+        self.all.clone()
     }
 
     pub fn lookup(&self, queried: &str) -> Source {
-        let id = queried.to_lowercase();
-        let book = self.calibre.get(&id);
-        let archived = self.archived.get(&id);
-        let (title, authors) = match (book, archived) {
-            (Some(b), _) => (Some(b.title.clone()), b.authors.clone()),
-            (None, Some(a)) => (Some(a.title.clone()), a.authors.clone()),
-            (None, None) => (None, Vec::new()),
+        let found = self.by_id.get(&queried.to_lowercase());
+        let source = match found {
+            Some(&i) => self.all[i].clone(),
+            None => Source {
+                status: "unknown",
+                id: None,
+                title: None,
+                ..source(None, None)
+            },
         };
-        let short_title = archived.and_then(|a| a.short_title.clone());
         Source {
-            version: SOURCE_VERSION,
             queried: queried.to_string(),
-            status: if title.is_some() { "found" } else { "unknown" },
-            link: title
-                .as_ref()
-                .map(|t| link(short_title.as_ref().unwrap_or(t), &id)),
-            id: title.is_some().then_some(id),
-            title,
-            short_title,
-            authors,
-            formats: book.map_or_else(Vec::new, |b| b.formats.keys().cloned().collect()),
-            highlights: archived.map_or(0, |a| a.highlights),
-            open: book.map(|b| show_in_calibre(&self.library_name, b.id)),
+            ..source
         }
     }
 }
 
+/// A record by itself, before it is in the archive.
+pub fn of_record(book: &Book) -> Source {
+    source(Some(book), None)
+}
+
+/// A source as the archive and calibre have it. calibre's title and authors are
+/// shown, as a Kindle writes them its own way, unless they were given here.
+fn source(own: Option<&Book>, calibre: Option<&CalibreBook>) -> Source {
+    let details = own.and_then(|b| b.details.clone()).unwrap_or_default();
+    let given = |field: &str| calibre.is_none() || details.own.iter().any(|o| o == field);
+    let title = own
+        .filter(|_| given("title"))
+        .map(|b| b.title.clone())
+        .or(calibre.map(|b| b.title.clone()));
+    let authors = own
+        .filter(|_| given("authors"))
+        .map(|b| b.authors.clone())
+        .or(calibre.map(|b| b.authors.clone()));
+    let calibre_uuid = own
+        .and_then(|b| b.calibre_uuid.clone())
+        .or(calibre.and_then(|b| b.uuid.clone()))
+        .map(|u| u.to_lowercase());
+    let id = own.map(|b| b.id.clone()).or(calibre_uuid.clone());
+    let mut identifiers = calibre.map_or_else(BTreeMap::new, |b| b.identifiers.clone());
+    identifiers.extend(details.identifiers);
+    Source {
+        version: SOURCE_VERSION,
+        queried: id.clone().unwrap_or_default(),
+        status: "found",
+        id,
+        kind: details.kind,
+        title,
+        subtitle: details.subtitle,
+        short_title: own.and_then(|b| b.short_title.clone()),
+        authors: authors.unwrap_or_default(),
+        published: details.published,
+        first_published: details.first_published,
+        web: web_address(&identifiers),
+        identifiers,
+        formats: calibre.map_or_else(Vec::new, |b| b.formats.keys().cloned().collect()),
+        highlights: 0,
+        calibre_uuid,
+        in_calibre: calibre.is_some(),
+        open: None,
+        link: None,
+    }
+}
+
 impl Source {
-    /// One line for searching and picking: ID, title, authors, link and
-    /// short title, separated by tabs.
+    /// One line for searching and picking: ID, title, authors, link, short title
+    /// and kind, separated by tabs.
     pub fn line(&self) -> String {
         [
             self.id.as_deref().unwrap_or(""),
@@ -148,6 +248,7 @@ impl Source {
             &self.authors.join("; "),
             self.link.as_deref().unwrap_or(""),
             self.short_title.as_deref().unwrap_or(""),
+            self.kind.as_deref().unwrap_or(""),
         ]
         .map(flat)
         .join("\t")

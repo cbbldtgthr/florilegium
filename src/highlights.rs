@@ -65,9 +65,7 @@ pub fn highlights(
         .iter()
         .find(|n| !archive.books.iter().any(|b| is_named(b, n)))
     {
-        return Err(format!(
-            "no book has the file name, calibre UUID or title {name:?}"
-        ));
+        return Err(format!("no book has the file name, ID or title {name:?}"));
     }
     let mut out = Vec::new();
     for b in &archive.books {
@@ -112,11 +110,11 @@ pub fn highlights(
     })
 }
 
-/// A book goes by its archive file name, its calibre UUID, or its whole or
+/// A book goes by its archive file name, its ID, or its whole or
 /// short title in any case; a title two files share names both.
 fn is_named(b: &LoadedBook, name: &str) -> bool {
     b.file_name == name
-        || b.data.book.calibre_uuid.as_deref() == Some(name)
+        || b.data.book.goes_by(name)
         || b.data.book.title.to_lowercase() == name.to_lowercase()
         || b.data.book.cited_as().to_lowercase() == name.to_lowercase()
 }

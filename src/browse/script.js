@@ -45,7 +45,11 @@ function matches({ found }, query) {
 /** Each book with the entries that pass the filter and the search. */
 function select(books, filter, query) {
   const keeps = (e) => FILTERS[filter].keeps(e) && matches(e, query);
-  return books.map((book) => ({ book, entries: book.entries.filter(keeps) })).filter((b) => b.entries.length);
+  // A source that only has links to it shows when those could be meant.
+  const onlyLinks = ({ entries }) => !entries.length && !query.trim() && ["all", "cited"].includes(filter);
+  return books
+    .map((book) => ({ book, entries: book.entries.filter(keeps) }))
+    .filter(({ book, entries }) => entries.length || onlyLinks(book));
 }
 
 /** The entries in runs under one heading: `[{ heading, entries }]`. */

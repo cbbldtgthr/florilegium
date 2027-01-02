@@ -35,6 +35,9 @@ test("the filters tell what has a note and what is cited", () => {
   const books = [book([entry(), entry({ note: " " }), entry({ note: "n" }), entry({ note: "n", references: cited }), entry({ references: cited })])];
   const count = (filter) => select(books, filter, "").flatMap((b) => b.entries).length;
   assert.deepEqual(["all", "note", "cited", "todo"].map(count), [5, 2, 2, 1]);
+  // One that notes link to, without highlights.
+  const shown = (filter, query = "") => select([book([])], filter, query).length;
+  assert.deepEqual([shown("all"), shown("note"), shown("cited"), shown("todo"), shown("all", "x")], [1, 0, 1, 0, 0]);
 });
 
 test("the contents list only what is shown, under the parts it is in", () => {

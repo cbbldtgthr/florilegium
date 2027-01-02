@@ -48,6 +48,8 @@ pub struct BookRef {
     /// The book's file name in the archive, which every book has and
     /// `highlights --book` takes.
     pub file: String,
+    /// The source's own ID, which links in notes use.
+    pub id: String,
     pub title: String,
     pub short_title: Option<String>,
     pub authors: Vec<String>,
@@ -59,6 +61,7 @@ impl BookRef {
     pub fn of(b: &LoadedBook) -> BookRef {
         BookRef {
             file: b.file_name.clone(),
+            id: b.data.book.id.clone(),
             title: b.data.book.title.clone(),
             short_title: b.data.book.short_title.clone(),
             authors: b.data.book.authors.clone(),

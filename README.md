@@ -244,7 +244,7 @@ flor add quotes.jsonl --json             # one result per quote
 - `refused`, and nothing is added. The `reason` is `not-found` if the source doesn't have
   the text; `closest` then gives the most similar passage, if there is one, so that you
   can correct the quote. `no-text` means the source has no text to search, such as a
-  scan, and `no-source` that calibre doesn't have it.
+  scan, and `no-source` that calibre doesn't have it (yet).
 - `deleted` if the archive has the passage, but it was deleted there.
 - `error` if the line can't be used.
 
@@ -278,27 +278,95 @@ Only the ID counts; the book's title is there so that you can see what is cited.
 ### A whole book, article or video
 
 To mention a source without quoting from it, link to it. `just find-source` searches
-everything in your calibre library, with or without highlights, and copies the link:
+every source in the archive and your calibre library, with or without highlights, and
+copies the link:
 
 ```markdown
 This is similar to what [The Orchard Ledger](flor:source/11111111-2222-4333-8444-555555555555) says.
 ```
 
-It reads as the title everywhere, also where nothing knows about `flor`. The ID is
-calibre's own for the book. It stays the same when you replace the book's file,
-change its title, or move or rebuild the library, but a book you delete and add again
-gets a new one.
+It reads as the title everywhere, also where nothing knows about `flor`. The first ID a
+source gets is its ID for good. One that calibre had first goes by the same ID as there,
+and one that calibre doesn't have yet gets its ID from `flor source add`. Once the
+archive has a file for a source, its links no longer depend on calibre, whatever library
+software you use later.
 
 `flor sources` lists every source, and `flor sources ID --json` looks one up:
 
 ```json
-{"version":1,"queried":"11111111-…","status":"found","id":"11111111-…","title":"The Orchard Ledger",
- "short_title":null,"authors":["Mara Penn"],"formats":["EPUB"],"highlights":2,
- "open":"calibre://show-book/My_Library/7","link":"[The Orchard Ledger](flor:source/11111111-…)"}
+{"version":1,"queried":"11111111-…","status":"found","id":"11111111-…","kind":"book",
+ "title":"The Orchard Ledger","subtitle":null,"short_title":null,"authors":["Mara Penn"],
+ "published":"2019","first_published":null,"identifiers":{"isbn":"9780306406157"},
+ "formats":["EPUB"],"highlights":2,"calibre_uuid":"11111111-…","in_calibre":true,
+ "open":"calibre://show-book/My_Library/7","web":null,
+ "link":"[The Orchard Ledger](flor:source/11111111-…)"}
 ```
 
-`status` is `found` or `unknown`. `open` shows the book in calibre, and is null once
-calibre no longer has it. `flor highlights --book ID` lists its highlights.
+`status` is `found` or `unknown`. `open` shows the book in calibre, and is null if
+calibre doesn't have it. `web` is its address on the web. `flor highlights --book ID`
+lists its highlights.
+
+### Sources calibre doesn't have yet
+
+`flor source add` gives a book, video or article an ID and a link before it is in
+calibre. It reads one JSON object per line, from a file or standard input. Only `title`
+is needed:
+
+```json
+{"kind":"book","title":"Echoes of Frost","subtitle":"A Winter","authors":["Ana Vell"],"published":2019,"isbn":"978-0-8044-2957-3"}
+{"kind":"video","title":"Why Hedges Move","authors":["Field Channel"],"youtube":"abcDEF_-123","url":"https://youtu.be/abcDEF_-123"}
+```
+
+There is also `first_published`. Try it with `--dry-run` first. Each line gets a
+`status`:
+
+- `added`, with its `id` and `link`.
+- `exists`: a source has that ISBN, video or web address already, in the archive or in
+  calibre. The `id` and `link` are that source's.
+- `possible`: only the name is like another source's. Nothing is added, and `matches`
+  says which. Use that source's ID, or add `"new": true` to the line if it is another.
+- `ambiguous`: its identifiers belong to several sources, listed in `matches`.
+- `error`, with the reason.
+
+Together these sources are the inbox. List it, or a part of it:
+
+```bash
+flor sources --inbox --kind book
+```
+
+Once calibre has some of them, connect them. Without IDs, `connect` suggests what each
+source in the inbox could be, and gives the command that connects it:
+
+```bash
+flor source connect
+flor source connect 22222222-2222-4333-8444-555555555555 11111111-2222-4333-8444-555555555555
+```
+
+The source keeps its ID, and calibre's now leads to it too, so links with either keep
+working. `flor source disconnect ID` undoes it, as long as there are no highlights.
+Highlights from your Kindle go to a book in the inbox by themselves if its title and
+authors match. If only the title does, the import says so.
+
+To correct a source, give its `id` and what changes, one JSON object per line; null takes
+a field away. This works for sources in calibre too. A title or authors given here then
+win over calibre's:
+
+```bash
+echo '{"id":"22222222-2222-4333-8444-555555555555","title":"Echoes of Frost","kind":"book"}' | flor source edit
+```
+
+`flor source remove ID` takes out one added by mistake. It searches your notes first
+(`--notes` or `FLOR_NOTES`), and a source that a note links to stays.
+
+calibre has no field for what something is. If you add a column for it there
+(Preferences → Add your own columns, with text or fixed values), name it in the archive's
+`config.toml`, and `--kind` works for those sources too. A kind in the archive wins over
+it:
+
+```toml
+[calibre]
+kind_column = "#kind"
+```
 
 ### Which notes refer to it
 
@@ -333,7 +401,7 @@ Live Preview. It says so when an ID isn't in the archive, or when the title next
 it is another book's. It runs `flor`, so it works on desktop only.
 
 Click a link to a source, or a book's title under a highlight, and a side panel shows
-every note that refers to it, with a link to open it in calibre. "Cited in" under a
+every note that refers to it, with a link to open it in calibre or on the web. "Cited in" under a
 highlight does the same for that highlight. The command "Show notes that refer to a
 source" lets you search for the source instead.
 
@@ -446,7 +514,7 @@ flor highlights --since 2026-01-01 --until 2026-01-31 --book "The Orchard Ledger
 flor resolve Q3xk9w2LmT7vPq1aZr5sYb --json                      # one highlight in full
 ```
 
-`--book` takes a book's `file` from the counts, its calibre UUID or its whole
+`--book` takes a book's `file` from the counts, its source's ID or its whole
 title, and can be repeated; without it every book is listed. `--with-note` keeps
 only highlights that have a note. The JSON groups highlights by book:
 
@@ -470,6 +538,7 @@ A highlight without a date is in no range; it is listed only when neither
 - **Identity is minted once and frozen.** Text, positions and match quality may
   change; an ID may not. When two entries turn out to be the same passage, the
   loser's ID is kept as an alias, so no citation ever breaks.
+  The same goes for sources: the archive names them, and calibre is only where one is kept.
 - **Review by diff.** Same inputs give byte-identical output. The tool can
   afford to be opinionated because every change it makes is visible in
   `git diff`.

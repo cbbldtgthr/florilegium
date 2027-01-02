@@ -34,18 +34,55 @@ pub struct BookFile {
     pub entries: Vec<Entry>,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Book {
+    /// The source's own ID, a UUID in lower case, which links in notes use. It
+    /// never changes, whatever program holds the file. A source that calibre
+    /// had first has the same one as there; see [`Archive::add_book`].
+    #[serde(default)]
+    pub id: String,
+    /// Other IDs that lead here, from sources that turned out to be this one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub aliases: Vec<String>,
     pub title: String,
     pub authors: Vec<String>,
     /// Raw Kindle title lines seen for this book; clippings join the file
     /// whose title lines share their `key_v1`.
     pub kindle_titles: Vec<String>,
-    /// calibre's book UUID, stable across library rebuilds; null until matched.
+    /// Which calibre book it is, by calibre's UUID, which is stable across
+    /// library rebuilds; null until matched.
     pub calibre_uuid: Option<String>,
     /// What citations call it, if not by its full title (`flor short-title`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub short_title: Option<String>,
+    /// What is known here about the source itself (`flor source`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub details: Option<Details>,
+    /// Fields this version does not know, kept so a rewrite never drops them.
+    #[serde(flatten)]
+    pub other: BTreeMap<String, Value>,
+}
+
+/// What a source is, kept here so that it needs no other program.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Details {
+    /// E.g. `book`, `video` or `article`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kind: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subtitle: Option<String>,
+    /// A year, month or day: `2019`, `2019-05` or `2019-05-01`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub published: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_published: Option<String>,
+    /// By type: `isbn`, `youtube` or `url`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub identifiers: BTreeMap<String, String>,
+    /// Which of `title` and `authors` were given here, and so win over
+    /// calibre's. Others can come from a Kindle, which writes them its own way.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub own: Vec<String>,
     /// Fields this version does not know, kept so a rewrite never drops them.
     #[serde(flatten)]
     pub other: BTreeMap<String, Value>,
@@ -130,13 +167,87 @@ impl Book {
     pub fn cited_as(&self) -> &str {
         self.short_title.as_deref().unwrap_or(&self.title)
     }
+
+    /// Every ID that leads to this source: its own, older ones and calibre's.
+    pub fn ids(&self) -> impl Iterator<Item = &str> {
+        std::iter::once(self.id.as_str())
+            .chain(self.aliases.iter().map(String::as_str))
+            .chain(self.calibre_uuid.as_deref())
+    }
+
+    /// Whether a link with this ID means this source.
+    pub fn goes_by(&self, id: &str) -> bool {
+        self.ids().any(|i| i.eq_ignore_ascii_case(id))
+    }
+
+    /// Take over everything known about `other`, which is the same source.
+    /// What is known here already stays, and every ID of both leads here.
+    pub fn absorb(&mut self, other: &Book) {
+        self.kindle_titles
+            .extend(other.kindle_titles.iter().cloned());
+        if self.calibre_uuid.is_none() {
+            self.calibre_uuid = other.calibre_uuid.clone();
+        }
+        self.aliases.extend(other.ids().map(str::to_lowercase));
+        if self.short_title.is_none() {
+            self.short_title = other.short_title.clone();
+        }
+        if let Some(from) = &other.details {
+            let own = |b: &Book, field: &str| {
+                let d = b.details.as_ref();
+                d.is_some_and(|d| d.own.iter().any(|o| o == field))
+            };
+            if own(other, "title") && !own(self, "title") {
+                self.title = other.title.clone();
+            }
+            if own(other, "authors") && !own(self, "authors") {
+                self.authors = other.authors.clone();
+            }
+            let to = self.details.get_or_insert_default();
+            let fill = |to: &mut Option<String>, from: &Option<String>| {
+                if to.is_none() {
+                    *to = from.clone();
+                }
+            };
+            fill(&mut to.kind, &from.kind);
+            fill(&mut to.subtitle, &from.subtitle);
+            fill(&mut to.published, &from.published);
+            fill(&mut to.first_published, &from.first_published);
+            to.own.extend(from.own.iter().cloned());
+            for (k, v) in &from.identifiers {
+                to.identifiers.entry(k.clone()).or_insert(v.clone());
+            }
+            for (k, v) in &from.other {
+                to.other.entry(k.clone()).or_insert(v.clone());
+            }
+        }
+        for (k, v) in &other.other {
+            self.other.entry(k.clone()).or_insert(v.clone());
+        }
+        self.tidy();
+    }
+
+    fn tidy(&mut self) {
+        sort_dedup(&mut self.kindle_titles);
+        sort_dedup(&mut self.aliases);
+        let (id, calibre) = (self.id.clone(), self.calibre_uuid.clone());
+        self.aliases
+            .retain(|a| *a != id && !calibre.as_ref().is_some_and(|c| c.eq_ignore_ascii_case(a)));
+        if let Some(d) = &mut self.details {
+            sort_dedup(&mut d.own);
+        }
+    }
 }
 
 impl BookFile {
     /// Whether it holds nothing that calibre couldn't tell again.
     pub fn is_blank(&self) -> bool {
         let b = &self.book;
+        let calibres = b.calibre_uuid.as_ref();
         self.entries.is_empty()
+            && calibres.is_some_and(|c| c.eq_ignore_ascii_case(&b.id))
+            && b.aliases.is_empty()
+            && b.details.is_none()
             && b.kindle_titles.is_empty()
             && b.short_title.is_none()
             && b.other.is_empty()
@@ -152,7 +263,7 @@ impl BookFile {
 
     /// Put every list in its canonical order.
     pub fn canonicalize(&mut self) {
-        sort_dedup(&mut self.book.kindle_titles);
+        self.book.tidy();
         for e in &mut self.entries {
             sort_dedup(&mut e.aliases);
             sort_dedup(&mut e.sources);
@@ -273,11 +384,38 @@ impl Archive {
                 on_disk: Some(bytes),
             });
         }
-        Ok(Archive {
+        let mut archive = Archive {
             dir: dir.to_path_buf(),
             books,
             removed: Vec::new(),
-        })
+        };
+        // Files from before sources had an ID of their own. The ID depends only
+        // on what is in the archive, so it is the same until a save keeps it.
+        for i in 0..archive.books.len() {
+            if archive.books[i].data.book.id.is_empty() {
+                let b = &archive.books[i];
+                let id = archive.new_id(&b.data.book, &b.file_name);
+                archive.books[i].data.book.id = id;
+            }
+        }
+        Ok(archive)
+    }
+
+    /// The source a link with this ID means.
+    pub fn source(&self, id: &str) -> Option<usize> {
+        self.books.iter().position(|b| b.data.book.goes_by(id))
+    }
+
+    /// The ID for a source that has none. One that calibre has goes by that ID
+    /// already; any other gets one from its file's name, which never changes.
+    fn new_id(&self, book: &Book, file_name: &str) -> String {
+        if let Some(u) = &book.calibre_uuid {
+            return u.to_lowercase();
+        }
+        (0..)
+            .map(|n| crate::id::source_id(file_name, n))
+            .find(|id| self.source(id).is_none())
+            .expect("some ID is free")
     }
 
     /// Take a book out of the archive; its file is deleted on save.
@@ -290,9 +428,13 @@ impl Archive {
     }
 
     /// Add a book, assigning its file name once. `name_key` should identify
-    /// the book where it was first seen (e.g. its Kindle title key).
-    pub fn add_book(&mut self, book: Book, name_key: &str) -> &mut LoadedBook {
+    /// the book where it was first seen (e.g. its Kindle title key). It gets its
+    /// own ID here, unless it has one.
+    pub fn add_book(&mut self, mut book: Book, name_key: &str) -> &mut LoadedBook {
         let file_name = self.unused_file_name(&book, name_key);
+        if book.id.is_empty() {
+            book.id = self.new_id(&book, &file_name);
+        }
         self.books.push(LoadedBook {
             file_name,
             data: BookFile::new(book),

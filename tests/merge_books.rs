@@ -34,9 +34,11 @@ fn entry(id: &str, source: &str) -> Entry {
         own_note: None,
         context: None,
         found_in: None,
-        other: BTreeMap::new(),
+        other: Default::default(),
     }
 }
+
+const CALIBRE: &str = "11111111-2222-4333-8444-555555555555";
 
 fn book(title: &str, kindle_titles: &[&str], calibre_uuid: Option<&str>) -> Book {
     Book {
@@ -45,7 +47,7 @@ fn book(title: &str, kindle_titles: &[&str], calibre_uuid: Option<&str>) -> Book
         kindle_titles: kindle_titles.iter().map(|t| t.to_string()).collect(),
         calibre_uuid: calibre_uuid.map(String::from),
         short_title: None,
-        other: BTreeMap::new(),
+        ..Book::default()
     }
 }
 
@@ -67,12 +69,8 @@ fn two_files() -> (tempfile::TempDir, String, String) {
     ];
     let kindle_name = kindle.file_name.clone();
     let calibre = a.add_book(
-        book(
-            "The Orchard Ledger: A Year in Rings",
-            &[],
-            Some("book-uuid"),
-        ),
-        "calibre:book-uuid",
+        book("The Orchard Ledger: A Year in Rings", &[], Some(CALIBRE)),
+        "calibre:book",
     );
     calibre.data.entries = vec![entry("Calibre0Highlight00001", "calibre")];
     let calibre_name = calibre.file_name.clone();
@@ -110,7 +108,7 @@ fn absorbing_moves_entries_and_keys_and_deletes_the_file() {
         b.book.title, "The Orchard Ledger: A Year in Rings",
         "the kept file's title wins"
     );
-    assert_eq!(b.book.calibre_uuid.as_deref(), Some("book-uuid"));
+    assert_eq!(b.book.calibre_uuid.as_deref(), Some(CALIBRE));
     assert_eq!(
         b.book.kindle_titles,
         vec!["The Orchard Ledger (Penn, Mara)"]
@@ -127,12 +125,9 @@ fn absorbing_moves_entries_and_keys_and_deletes_the_file() {
 fn keeping_the_kindle_file_takes_over_the_calibre_uuid() {
     let (dir, kindle, calibre) = two_files();
     let r = merge_books(dir.path(), &kindle, &calibre, false).unwrap();
-    assert_eq!(r.took_calibre_uuid.as_deref(), Some("book-uuid"));
+    assert_eq!(r.took_calibre_uuid.as_deref(), Some(CALIBRE));
     let a = Archive::load(dir.path()).unwrap();
-    assert_eq!(
-        a.books[0].data.book.calibre_uuid.as_deref(),
-        Some("book-uuid")
-    );
+    assert_eq!(a.books[0].data.book.calibre_uuid.as_deref(), Some(CALIBRE));
     assert_eq!(a.books[0].file_name, kindle);
 }
 

@@ -18,6 +18,9 @@ const KINDLE_NAMESPACE: Uuid = Uuid::from_u128(0x0438ebe6_c7bc_4b31_9c25_d7a5d48
 /// Namespace for IDs of quotes added by hand. Never change it.
 const HAND_NAMESPACE: Uuid = Uuid::from_u128(0x6f1f5f0b_2c5e_4a53_9a0e_7d0c4b1e92a7);
 
+/// Namespace for the IDs of sources. Never change it.
+const SOURCE_NAMESPACE: Uuid = Uuid::from_u128(0x3d0c5b6e_9a41_4f7d_8c12_5e7f20b6a913);
+
 const SEP: char = '\u{1F}';
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -88,12 +91,20 @@ pub fn kindle_id(c: &KindleClippingKey) -> String {
     encode(Uuid::new_v5(&KINDLE_NAMESPACE, name.as_bytes()))
 }
 
-/// The ID of a quote added by hand: its source (calibre's UUID) and its text,
+/// The ID of a quote added by hand: its source's ID and its text,
 /// so adding it again, or on another machine, gives the same one. The recipe
 /// is frozen like Kindle's.
 pub fn hand_id(source: &str, text: &str) -> String {
     let name = ["v1", &source.to_lowercase(), &norm_v1(text)].join(&SEP.to_string());
     encode(Uuid::new_v5(&HAND_NAMESPACE, name.as_bytes()))
+}
+
+/// The ID of a source that no library gave one, from the name its file got when
+/// it was first seen. `attempt` counts up while the ID is taken. Once in the
+/// archive it stays, so nothing ever derives it again.
+pub fn source_id(file_name: &str, attempt: u32) -> String {
+    let name = ["v1", file_name, &attempt.to_string()].join(&SEP.to_string());
+    Uuid::new_v5(&SOURCE_NAMESPACE, name.as_bytes()).to_string()
 }
 
 fn encode(u: Uuid) -> String {

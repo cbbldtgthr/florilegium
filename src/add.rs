@@ -1,7 +1,7 @@
 //! `add`: put quotes in the archive that no reader recorded, such as ones
 //! copied by hand into notes over the years.
 //!
-//! A quote needs its source (calibre's UUID), its text and its date, and gets
+//! A quote needs its source's ID, its text and its date, and gets
 //! an ID that lasts like any other. Its text has to be in the source, word for
 //! word, or it is refused: the archive holds what a source says, not what
 //! someone remembers of it. The calibre library is only read.
@@ -238,7 +238,7 @@ fn read(line: &str, tz: &TimeZone) -> Result<(NewQuote, Option<String>), String>
     let q: NewQuote = serde_json::from_value(value).map_err(|e| e.to_string())?;
     if !is_source_id(&q.source) {
         return Err(format!(
-            "source {:?} is not a calibre UUID; `flor sources` lists them",
+            "source {:?} is not a source's ID; `flor sources` lists them",
             q.source
         ));
     }
@@ -286,11 +286,15 @@ impl Adding<'_, '_> {
         added: &mut Added,
     ) -> Result<Option<(usize, String, bool)>, String> {
         let source = q.source.to_lowercase();
-        let known = self.calibre.as_ref().and_then(|c| c.books.get(&source));
-        let own = self.archive.books.iter().position(|b| {
-            let uuid = b.data.book.calibre_uuid.as_deref();
-            uuid.is_some_and(|u| u.eq_ignore_ascii_case(&source))
+        let own = self.archive.source(&source);
+        let book = own.map(|i| &self.archive.books[i].data.book);
+        // calibre knows it by its own ID, and quotes go by the source's.
+        let in_calibre = book.map_or(Some(source.clone()), |b| {
+            b.calibre_uuid.as_ref().map(|u| u.to_lowercase())
         });
+        let in_calibre = in_calibre.unwrap_or_default();
+        let source = book.map_or(source, |b| b.id.clone());
+        let known = self.calibre.as_ref().and_then(|c| c.books.get(&in_calibre));
         let title = match (own, known) {
             (Some(i), _) => self.archive.books[i].data.book.title.clone(),
             (None, Some(book)) => book.title.clone(),
@@ -307,9 +311,7 @@ impl Adding<'_, '_> {
         let key = key_v1(&title);
         let same_book = |i: usize| {
             let b = &self.archive.books[i].data.book;
-            let uuid = b.calibre_uuid.as_deref();
-            uuid.is_some_and(|u| u.eq_ignore_ascii_case(&source))
-                || (uuid.is_none() && key_v1(&b.title) == key)
+            b.goes_by(&source) || (b.calibre_uuid.is_none() && key_v1(&b.title) == key)
         };
         let files: Vec<usize> = (0..self.archive.books.len())
             .filter(|&i| same_book(i))
@@ -343,7 +345,7 @@ impl Adding<'_, '_> {
             let Some(c) = self.calibre.as_mut() else {
                 return Ok(None);
             };
-            let Some(book) = c.books.get(&source) else {
+            let Some(book) = c.books.get(&in_calibre) else {
                 return Ok(None);
             };
             c.texts.check(book, text, context.as_ref()).map(Some)
@@ -388,15 +390,14 @@ impl Adding<'_, '_> {
                                 self.archive.books[other].file_name
                             ));
                         }
-                        let known = self.calibre.as_ref().and_then(|c| c.books.get(&source));
+                        let known = self.calibre.as_ref().and_then(|c| c.books.get(&in_calibre));
                         let known = known.ok_or("no such source")?;
                         let book = Book {
                             title: known.title.clone(),
                             authors: known.authors.clone(),
                             kindle_titles: Vec::new(),
                             calibre_uuid: known.uuid.clone(),
-                            short_title: None,
-                            other: Default::default(),
+                            ..Book::default()
                         };
                         self.archive.add_book(book, &format!("calibre:{source}"));
                         self.archive.books.len() - 1

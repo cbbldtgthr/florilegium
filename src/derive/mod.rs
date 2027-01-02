@@ -140,7 +140,7 @@ pub fn derive_entries(
 ) -> Result<Vec<BookDerive>, String> {
     let calibre_books = lib.books()?;
     let overrides = Overrides::load(&archive.dir)?;
-    // A file without entries, there only for a source's short title, doesn't
+    // A file without entries, there only for what is known about the source, doesn't
     // stand in the way: the file being linked takes it over.
     let empty: BTreeMap<String, LoadedBook> = archive
         .books
@@ -209,13 +209,11 @@ pub fn derive_entries(
                     }
                     if book.book.calibre_uuid.is_none() {
                         if let Some(e) = empty.get(&uuid) {
-                            let from = &e.data.book;
-                            if book.book.short_title.is_none() {
-                                book.book.short_title = from.short_title.clone();
-                            }
-                            for (k, v) in &from.other {
-                                book.book.other.entry(k.clone()).or_insert(v.clone());
-                            }
+                            // Its ID was there for links first.
+                            let id = e.data.book.id.clone();
+                            let old = std::mem::replace(&mut book.book.id, id);
+                            book.book.aliases.push(old);
+                            book.book.absorb(&e.data.book);
                             taken_over.push(e.file_name.clone());
                         }
                         book.book.calibre_uuid = Some(uuid);

@@ -65,11 +65,12 @@ and puts the block for the chosen one at the cursor. `flor list` has what it nee
 ## Sources and authors
 
 The archive should name every source and author without calibre, in case the library
-software is ever replaced. It keeps a reference to each, not a copy of calibre's metadata.
+software is ever replaced. Each source has an ID of its own there; what calibre has goes by
+calibre's. The archive keeps a reference to each, not a copy of calibre's metadata.
 
 ### Keep every source in the archive
-A source with highlights or a short title has a file in the archive with its title,
-authors and calibre UUID. For any other, only calibre knows which title belongs to an ID,
+A source with highlights, a short title or details given by hand (`flor source`) has a file
+in the archive with its ID, title, authors and calibre UUID. For any other, only calibre knows which title belongs to an ID,
 so a link to it would lose its meaning along with the library. Give every source in the
 library such a file, from a command that can be run again: with nothing new it changes no
 bytes. `Archive`, `check` and linking already handle a file without entries, and a short
@@ -79,7 +80,6 @@ title is stored in the same file, so neither has to move. To settle:
   record should outlive the book.
 - A file whose short title is removed is deleted today if nothing else is in it. It has
   to stay once it is the source's record.
-- `sources` lists only what calibre has. It should also work from the archive alone.
 
 ### Link to an author
 `flor:author/ID` should cite an author the way `flor:source/ID` cites a source, with

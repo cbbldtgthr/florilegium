@@ -15,6 +15,7 @@ use serde::Serialize;
 use crate::archive::{Archive, Book};
 use crate::calibre::db::{CalibreBook, Library};
 use crate::norm::norm_v1;
+use crate::sources::Sources;
 
 /// Bumped when a [`ShortTitleReport`] field changes meaning or is removed;
 /// adding a field does not bump it.
@@ -35,7 +36,7 @@ pub struct ShortTitleReport {
     /// `set`, `removed`, `unchanged` or `conflict` (another source goes by that
     /// name, so nothing changed); `found` when only reading; or `unknown`.
     pub status: &'static str,
-    /// calibre's UUID for the source.
+    /// The source's own ID.
     pub id: Option<String>,
     pub title: Option<String>,
     /// The short title the archive holds now.
@@ -60,12 +61,18 @@ pub fn short_title(
         Some(l) => Library::open(l)?.books()?,
         None => BTreeMap::new(),
     };
-    let id = queried.to_lowercase();
-    let is_it = |uuid: &Option<String>| uuid.as_ref().is_some_and(|u| u.eq_ignore_ascii_case(&id));
-    let known = calibre.values().find(|b| is_it(&b.uuid));
     let files: Vec<usize> = (0..archive.books.len())
-        .filter(|&i| is_it(&archive.books[i].data.book.calibre_uuid))
+        .filter(|&i| archive.books[i].data.book.goes_by(queried))
         .collect();
+    let source = Sources::of(&archive, library, None)?.lookup(queried);
+    let uuid = source.calibre_uuid.clone();
+    let in_calibre = |b: &CalibreBook| {
+        let (theirs, ours) = (b.uuid.as_ref(), uuid.as_ref());
+        theirs
+            .zip(ours)
+            .is_some_and(|(a, b)| a.eq_ignore_ascii_case(b))
+    };
+    let known = calibre.values().find(|b| in_calibre(b));
     let mut report = ShortTitleReport {
         version: SHORT_TITLE_VERSION,
         queried: queried.to_string(),
@@ -76,10 +83,8 @@ pub fn short_title(
         previous: None,
         conflict: None,
     };
-    let title = match (known, files.first()) {
-        (Some(b), _) => b.title.clone(),
-        (None, Some(&i)) => archive.books[i].data.book.title.clone(),
-        (None, None) => return Ok(report),
+    let (Some(id), Some(title)) = (source.id, source.title) else {
+        return Ok(report);
     };
     report.id = Some(id.clone());
     report.title = Some(title.clone());
@@ -110,7 +115,7 @@ pub fn short_title(
         return Ok(report);
     }
     if let Some(t) = &wanted
-        && let Some(other) = other_named(t, &archive, &calibre, is_it)
+        && let Some(other) = other_named(t, &archive, &files, &calibre, in_calibre)
     {
         report.status = "conflict";
         report.conflict = Some(other);
@@ -127,7 +132,7 @@ pub fn short_title(
             kindle_titles: Vec::new(),
             calibre_uuid: book.uuid.clone(),
             short_title: wanted,
-            other: Default::default(),
+            ..Book::default()
         };
         let key = format!("calibre:{}", book.calibre_uuid.as_deref().unwrap_or(&id));
         archive.add_book(book, &key);
@@ -148,17 +153,19 @@ pub fn short_title(
 fn other_named(
     name: &str,
     archive: &Archive,
+    files: &[usize],
     calibre: &BTreeMap<i64, CalibreBook>,
-    is_it: impl Fn(&Option<String>) -> bool,
+    is_it: impl Fn(&CalibreBook) -> bool,
 ) -> Option<String> {
     let key = name_key(name);
-    let archived = archive.books.iter().map(|b| &b.data.book);
-    let archived = archived.filter(|b| !is_it(&b.calibre_uuid)).find(|b| {
+    let others = archive.books.iter().enumerate();
+    let others = others.filter(|(i, _)| !files.contains(i));
+    let archived = others.map(|(_, b)| &b.data.book).find(|b| {
         let short = b.short_title.as_deref();
         name_key(&b.title) == key || short.is_some_and(|s| name_key(s) == key)
     });
     let in_calibre = || {
-        let mut others = calibre.values().filter(|b| !is_it(&b.uuid));
+        let mut others = calibre.values().filter(|b| !is_it(b));
         others.find(|b| name_key(&b.title) == key)
     };
     archived

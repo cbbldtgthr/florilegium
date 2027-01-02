@@ -9,12 +9,13 @@ use serde_json::json;
 
 fn book() -> Book {
     Book {
+        id: "11111111-2222-4333-8444-555555555555".into(),
         title: "The Lantern Keeper\u{2019}s Almanac".into(),
         authors: vec!["Orrin Vell".into()],
         kindle_titles: vec!["Z title".into(), "A title".into(), "A title".into()],
         calibre_uuid: None,
         short_title: None,
-        other: BTreeMap::new(),
+        ..Book::default()
     }
 }
 
@@ -38,7 +39,7 @@ fn entry(id: &str, created: Option<&str>) -> Entry {
         own_note: None,
         context: None,
         found_in: None,
-        other: BTreeMap::new(),
+        other: Default::default(),
     }
 }
 
@@ -71,6 +72,7 @@ const GOLDEN: &str = r#"{
       "Orrin Vell"
     ],
     "calibre_uuid": null,
+    "id": "11111111-2222-4333-8444-555555555555",
     "kindle_titles": [
       "A title",
       "Z title"
@@ -233,6 +235,7 @@ fn only_changed_files_are_rewritten() {
     a.add_book(book(), "one");
     a.add_book(
         Book {
+            id: String::new(),
             title: "Second".into(),
             ..book()
         },

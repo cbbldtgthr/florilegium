@@ -118,10 +118,15 @@ add *args:
 note id *args:
     cargo run --quiet -- note "$@"
 
-# List every source in calibre, or look up IDs; add `--json` for the versioned shape other tools read
+# List every source, those calibre doesn't have (`--inbox`), one kind (`--kind book`), or look up IDs; add `--json` for other tools
 [positional-arguments]
 sources *args:
     cargo run --quiet -- sources "$@"
+
+# Keep sources calibre doesn't have yet: `add`, `edit`, `connect`, `disconnect` or `remove` (see `just source --help`)
+[positional-arguments]
+source *args:
+    cargo run --quiet -- source "$@"
 
 # Show a source's short title for citations, or change it with `--set TEXT` or `--remove`
 [positional-arguments]

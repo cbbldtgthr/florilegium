@@ -1,7 +1,7 @@
 {
   "id": "florilegium",
   "name": "Florilegium",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "minAppVersion": "1.7.2",
   "description": "Shows the reading highlights that your notes cite, and which notes refer to a book, article or video.",
   "author": "cbbldtgthr",

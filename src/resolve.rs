@@ -128,6 +128,8 @@ pub struct Clipping {
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ClippingBook {
+    /// The source's own ID, which links in notes use.
+    pub id: String,
     pub title: String,
     /// What to call it in a citation, if it has a short title.
     pub short_title: Option<String>,
@@ -172,6 +174,7 @@ impl Clipping {
         };
         c.id = Some(r.entry.id.clone());
         c.book = Some(ClippingBook {
+            id: r.book.id.clone(),
             title: r.book.title.clone(),
             short_title: r.book.short_title.clone(),
             authors: r.book.authors.clone(),

@@ -19,6 +19,7 @@ fn library(existing: &[Value]) -> tempfile::TempDir {
         "CREATE TABLE books (id INTEGER PRIMARY KEY, title TEXT, path TEXT, uuid TEXT);
          CREATE TABLE authors (id INTEGER PRIMARY KEY, name TEXT);
          CREATE TABLE books_authors_link (id INTEGER PRIMARY KEY, book INTEGER, author INTEGER);
+         CREATE TABLE identifiers (id INTEGER PRIMARY KEY, book INTEGER, type TEXT, val TEXT);
          CREATE TABLE data (id INTEGER PRIMARY KEY, book INTEGER, format TEXT, name TEXT);
          CREATE TABLE annotations (id INTEGER PRIMARY KEY, book INTEGER NOT NULL, format TEXT NOT NULL, user_type TEXT NOT NULL,
              user TEXT NOT NULL, timestamp REAL NOT NULL, annot_id TEXT NOT NULL, annot_type TEXT NOT NULL,
@@ -80,7 +81,7 @@ fn archive(entries: Vec<Entry>) -> tempfile::TempDir {
             kindle_titles: vec!["The Orchard Ledger (Penn, Mara)".into()],
             calibre_uuid: Some(BOOK_UUID.into()),
             short_title: None,
-            other: BTreeMap::new(),
+            ..Book::default()
         },
         "key",
     );

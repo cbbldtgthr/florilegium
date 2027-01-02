@@ -6,6 +6,7 @@ use clap::{Args, Parser, Subcommand};
 use jiff::civil::Date;
 
 use florilegium::add::{AddReport, add};
+use florilegium::archive::Archive;
 use florilegium::browse;
 use florilegium::calibre::db::Library;
 use florilegium::check::check;
@@ -27,6 +28,9 @@ use florilegium::push::{PushOptions, PushReport, calibre_debug, push, running_ca
 use florilegium::references::{Kind, references};
 use florilegium::resolve::{Clipping, Lookup, Resolved, Resolver};
 use florilegium::short_title::{self, short_title};
+use florilegium::source::connect::{connect, disconnect, suggest};
+use florilegium::source::remove::remove;
+use florilegium::source::{Change as SourceChange, Stores, add::add as add_sources, edit::edit};
 use florilegium::sources::{Sources, is_source_id};
 use florilegium::stats::stats;
 
@@ -205,8 +209,8 @@ enum Command {
         archive: PathBuf,
         #[command(flatten)]
         period: PeriodArgs,
-        /// Only this book: its `file` as `stats --json` gives it, its calibre
-        /// UUID or its whole title (repeatable)
+        /// Only this book: its `file` or `id` as `stats --json` gives it, or its
+        /// whole title (repeatable)
         #[arg(long)]
         book: Vec<String>,
         /// Only highlights that have a note
@@ -340,12 +344,18 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
-    /// List everything in the calibre library that a note can cite, with or
-    /// without highlights: ID, title, authors and a link ready to paste. With
-    /// IDs, look those up; exits 1 if any is unknown
+    /// List every source a note can cite, in the archive or in calibre, with or
+    /// without highlights: ID, title, authors, a link ready to paste, short
+    /// title and kind. With IDs, look those up; exits 1 if any is unknown
     Sources {
-        /// calibre UUIDs, as a link to a source has them
+        /// Sources' IDs, as links to them have
         ids: Vec<String>,
+        /// Only those calibre doesn't have
+        #[arg(long, conflicts_with = "ids")]
+        inbox: bool,
+        /// Only this kind, such as book or video (repeatable)
+        #[arg(long, conflicts_with = "ids")]
+        kind: Vec<String>,
         /// Archive directory
         #[arg(long, env = "FLOR_ARCHIVE")]
         archive: PathBuf,
@@ -360,10 +370,16 @@ enum Command {
         #[arg(long)]
         json: bool,
     },
+    /// Keep the archive's own record of sources: add those calibre doesn't have
+    /// yet, correct them, connect them to calibre later, or take them out
+    Source {
+        #[command(subcommand)]
+        command: SourceCommand,
+    },
     /// Show the short title citations use for a source, or change it. The full
     /// title stays too. Exits 1 if another source goes by that name already
     ShortTitle {
-        /// The source's ID (its calibre UUID)
+        /// The source's ID
         id: String,
         /// Call it this from now on
         #[arg(
@@ -396,7 +412,7 @@ enum Command {
     /// Find every place in a folder of Markdown notes that refers to a source
     /// (links to it, and highlights cited from it) or to one highlight
     References {
-        /// A source's ID (its calibre UUID) or a highlight's (may start with `-`)
+        /// A source's ID or a highlight's (may start with `-`)
         id: String,
         /// The folder of notes; read as it is now, folders inside it included
         #[arg(long, env = "FLOR_NOTES")]
@@ -414,6 +430,96 @@ enum Command {
         /// One JSON object in a stable, versioned shape for other tools
         #[arg(long)]
         json: bool,
+    },
+}
+
+/// Where sources are kept and looked up.
+#[derive(Args)]
+struct StoreArgs {
+    /// Archive directory
+    #[arg(long, env = "FLOR_ARCHIVE")]
+    archive: PathBuf,
+    /// calibre library root, only read; defaults to [calibre] library in
+    /// config.toml
+    #[arg(long, env = "FLOR_CALIBRE_LIBRARY")]
+    library: Option<PathBuf>,
+    /// Settings file; defaults to config.toml in the archive, if present
+    #[arg(long)]
+    config: Option<PathBuf>,
+    /// One JSON object per result, per line, in a stable, versioned shape for
+    /// other tools
+    #[arg(long)]
+    json: bool,
+}
+
+#[derive(Subcommand)]
+enum SourceCommand {
+    /// Add sources, and get an ID and a link for each. Reads one JSON object per
+    /// line: `title`, and optionally `kind` (book, video, article...),
+    /// `subtitle`, `authors` (a list), `published`, `first_published`, `isbn`,
+    /// `youtube` and `url`. One with a known ISBN, video or address gives the
+    /// source there is. If only its name is like another's, it isn't added;
+    /// use that source, or give `"new": true`. Exits 1 if a line needs attention
+    Add {
+        /// The file with the sources; `-` reads standard input
+        #[arg(default_value = "-")]
+        file: PathBuf,
+        /// Report what would change, IDs included, without writing anything
+        #[arg(long)]
+        dry_run: bool,
+        #[command(flatten)]
+        stores: StoreArgs,
+    },
+    /// Correct sources. Reads one JSON object per line: the source's `id`, and
+    /// the fields to change, as `add` takes them; null takes one away. The ID
+    /// stays. Exits 1 if a line needs attention
+    Edit {
+        /// The file with the changes; `-` reads standard input
+        #[arg(default_value = "-")]
+        file: PathBuf,
+        /// Report what would change without writing anything
+        #[arg(long)]
+        dry_run: bool,
+        #[command(flatten)]
+        stores: StoreArgs,
+    },
+    /// Say which calibre book a source is. It keeps its ID, and calibre's leads
+    /// to it too. Without IDs, suggest what each source in the inbox could be
+    Connect {
+        /// The source's ID
+        #[arg(requires = "to")]
+        id: Option<String>,
+        /// The calibre book's UUID, as the suggestions give it
+        to: Option<String>,
+        /// Report what would change without writing anything
+        #[arg(long)]
+        dry_run: bool,
+        #[command(flatten)]
+        stores: StoreArgs,
+    },
+    /// Undo a wrong connection to calibre, for a source without highlights
+    Disconnect {
+        /// The source's ID
+        id: String,
+        /// Report what would change without writing anything
+        #[arg(long)]
+        dry_run: bool,
+        #[command(flatten)]
+        stores: StoreArgs,
+    },
+    /// Take out a source added by mistake. One that has highlights, is in
+    /// calibre or is linked to from a note stays; exits 1 then
+    Remove {
+        /// The source's ID
+        id: String,
+        /// The folder of Markdown notes to search for links first
+        #[arg(long, env = "FLOR_NOTES")]
+        notes: PathBuf,
+        /// Report what would change without writing anything
+        #[arg(long)]
+        dry_run: bool,
+        #[command(flatten)]
+        stores: StoreArgs,
     },
 }
 
@@ -569,11 +675,20 @@ fn main() -> ExitCode {
         }
         Command::Sources {
             ids,
+            inbox,
+            kind,
             archive,
             library,
             config,
             json,
-        } => run_sources(&ids, &archive, library, config.as_deref(), json),
+        } => {
+            let only = (inbox, kind.as_slice());
+            run_sources(&ids, only, &archive, library, config.as_deref(), json)
+        }
+        Command::Source { command } => run_source(command).unwrap_or_else(|e| {
+            eprintln!("{e}");
+            ExitCode::FAILURE
+        }),
         Command::ShortTitle {
             id,
             set,
@@ -1160,6 +1275,14 @@ fn read_stdin() -> Result<String, String> {
         .map_err(|e| format!("cannot read standard input: {e}"))
 }
 
+/// A file's text, or standard input for `-`.
+fn read_input(file: &Path) -> Result<String, String> {
+    if file == Path::new("-") {
+        return read_stdin();
+    }
+    std::fs::read_to_string(file).map_err(|e| format!("cannot read {}: {e}", file.display()))
+}
+
 fn run_add(
     file: &Path,
     archive: &Path,
@@ -1169,12 +1292,7 @@ fn run_add(
     json: bool,
 ) -> ExitCode {
     let result = Config::load(config, archive).and_then(|config| {
-        let input = if file == Path::new("-") {
-            read_stdin()?
-        } else {
-            std::fs::read_to_string(file)
-                .map_err(|e| format!("cannot read {}: {e}", file.display()))?
-        };
+        let input = read_input(file)?;
         let library = library.or(config.calibre.library.clone());
         add(&input, archive, library.as_deref(), &config, dry_run)
     });
@@ -1303,21 +1421,45 @@ fn run_note(
 
 fn run_sources(
     ids: &[String],
+    (inbox, kinds): (bool, &[String]),
     archive: &Path,
     library: Option<PathBuf>,
     config: Option<&Path>,
     json: bool,
 ) -> ExitCode {
     let sources = Config::load(config, archive).and_then(|config| {
-        let library = library
-            .or(config.calibre.library)
-            .ok_or("no calibre library: pass --library or set [calibre] library in config.toml")?;
-        if let Some(id) = ids.iter().find(|id| !is_source_id(id)) {
-            return Err(format!("{id:?} is not a source's ID (a calibre UUID)"));
+        let library = library.or(config.calibre.library);
+        if library.is_none() {
+            eprintln!("{NO_LIBRARY}");
         }
-        let sources = Sources::load(&library, archive)?;
+        if let Some(id) = ids.iter().find(|id| !is_source_id(id)) {
+            return Err(format!("{id:?} is not a source's ID"));
+        }
+        let sources = Sources::of(
+            &Archive::load(archive)?,
+            library.as_deref(),
+            config.calibre.kind_column.as_deref(),
+        )?;
         Ok(if ids.is_empty() {
-            sources.all()
+            let mut all = sources.all();
+            let known: std::collections::BTreeSet<String> =
+                all.iter().filter_map(|s| s.kind.clone()).collect();
+            let kinds: Vec<String> = kinds.iter().map(|k| k.to_lowercase()).collect();
+            if let Some(k) = kinds.iter().find(|k| !known.contains(*k)) {
+                let known: Vec<String> = known.into_iter().collect();
+                let known = if known.is_empty() {
+                    "none has a kind".to_string()
+                } else {
+                    format!("there are: {}", known.join(", "))
+                };
+                return Err(format!("no source is of the kind {k:?}; {known}"));
+            }
+            all.retain(|s| {
+                let kind = s.kind.as_ref();
+                (!inbox || !s.in_calibre)
+                    && (kinds.is_empty() || kind.is_some_and(|k| kinds.contains(k)))
+            });
+            all
         } else {
             ids.iter().map(|id| sources.lookup(id)).collect()
         })
@@ -1343,10 +1485,14 @@ fn run_sources(
                 format!(" by {}", s.authors.join("; "))
             };
             format!(
-                "{title}{by}\n{} highlight(s)  {}\n{}\n{}",
+                "{title}{by}\n{}{} highlight(s)  {}\n{}\n{}",
+                s.kind.as_ref().map_or(String::new(), |k| format!("{k}  ")),
                 s.highlights,
                 s.formats.join(", "),
-                s.open.as_deref().unwrap_or("No longer in calibre"),
+                s.open
+                    .as_deref()
+                    .or(s.web.as_deref())
+                    .unwrap_or("Not in calibre"),
                 s.link.as_deref().unwrap_or("")
             )
         } else {
@@ -1365,6 +1511,151 @@ fn run_sources(
     }
 }
 
+const NO_LIBRARY: &str = "warning: no calibre library given; only sources in the archive are known";
+
+fn run_source(command: SourceCommand) -> Result<ExitCode, String> {
+    let args = match &command {
+        SourceCommand::Add { stores, .. }
+        | SourceCommand::Edit { stores, .. }
+        | SourceCommand::Connect { stores, .. }
+        | SourceCommand::Disconnect { stores, .. }
+        | SourceCommand::Remove { stores, .. } => stores,
+    };
+    let config = Config::load(args.config.as_deref(), &args.archive)?;
+    let library = args.library.clone().or(config.calibre.library.clone());
+    let stores = Stores {
+        archive: &args.archive,
+        library: library.as_deref(),
+        kind_column: config.calibre.kind_column.as_deref(),
+        threshold: config.derive_config().book_match.threshold,
+    };
+    let json = args.json;
+    let is_id = |id: &str| {
+        let ok = is_source_id(id).then_some(());
+        ok.ok_or_else(|| format!("{id:?} is not a source's ID"))
+    };
+    let print = |line: String| println!("{line}");
+    match &command {
+        SourceCommand::Add { file, dry_run, .. } | SourceCommand::Edit { file, dry_run, .. } => {
+            if library.is_none() {
+                eprintln!("{NO_LIBRARY}");
+            }
+            let input = read_input(file)?;
+            let changes = match &command {
+                SourceCommand::Add { .. } => add_sources(&input, stores, *dry_run)?,
+                _ => edit(&input, stores, *dry_run)?,
+            };
+            return Ok(print_source_changes(&changes, *dry_run, json));
+        }
+        SourceCommand::Connect { id: None, .. } => {
+            let all = suggest(stores)?;
+            let without = all.iter().filter(|s| s.matches.is_empty()).count();
+            for s in &all {
+                if json {
+                    print(serde_json::to_string(s).expect("suggestions serialise"));
+                } else if !s.matches.is_empty() {
+                    println!("{}  {}", s.title, s.authors.join("; "));
+                    for m in &s.matches {
+                        println!("    by {}: {}  {}", m.by, m.title, m.authors.join("; "));
+                        println!("        flor source connect {} {}", s.id, m.id);
+                    }
+                }
+            }
+            if !json {
+                println!(
+                    "{} in the inbox, {without} with nothing like them in calibre",
+                    all.len()
+                );
+            }
+        }
+        SourceCommand::Connect {
+            id: Some(id),
+            to,
+            dry_run,
+            ..
+        } => {
+            let to = to.as_deref().unwrap_or("");
+            is_id(id)?;
+            is_id(to)?;
+            let c = connect(id, to, stores, *dry_run)?;
+            if json {
+                print(serde_json::to_string(&c).expect("reports serialise"));
+            } else {
+                let dry = if *dry_run { "dry run: " } else { "" };
+                println!("{dry}{}: {}", c.status, c.title);
+                if let Some(f) = &c.joined {
+                    println!("    what {f} had is now part of it");
+                }
+            }
+        }
+        SourceCommand::Disconnect { id, dry_run, .. } => {
+            is_id(id)?;
+            let c = disconnect(id, stores, *dry_run)?;
+            if json {
+                print(serde_json::to_string(&c).expect("reports serialise"));
+            } else {
+                let dry = if *dry_run { "dry run: " } else { "" };
+                println!("{dry}{}: {}", c.status, c.title);
+            }
+        }
+        SourceCommand::Remove {
+            id, notes, dry_run, ..
+        } => {
+            is_id(id)?;
+            let r = remove(id, stores.archive, notes, *dry_run)?;
+            let title = r.title.as_deref().unwrap_or(id);
+            if json {
+                print(serde_json::to_string(&r).expect("reports serialise"));
+            } else if r.status == "linked" {
+                eprintln!("{title} stays, as notes link to it:");
+                for x in &r.references {
+                    eprintln!("    {}:{}", x.file, x.line);
+                }
+            } else {
+                let dry = if *dry_run { "dry run: " } else { "" };
+                println!("{dry}{}: {title}", r.status);
+            }
+            if r.status != "removed" {
+                return Ok(ExitCode::FAILURE);
+            }
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn print_source_changes(changes: &[SourceChange], dry_run: bool, json: bool) -> ExitCode {
+    let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+    for c in changes {
+        *counts.entry(c.status).or_default() += 1;
+        if json {
+            println!("{}", serde_json::to_string(c).expect("results serialise"));
+            continue;
+        }
+        let what = c.link.as_deref().or(c.title.as_deref()).unwrap_or("");
+        println!("line {}: {}  {what}", c.line, c.status);
+        if let Some(e) = &c.error {
+            println!("    {e}");
+        }
+        if c.status != "exists" {
+            for m in &c.matches {
+                let by = m.authors.join("; ");
+                println!("    same {}: {}  {}  {by}", m.by, m.id, m.title);
+            }
+        }
+    }
+    if !json {
+        let counts: Vec<String> = counts.iter().map(|(s, n)| format!("{n} {s}")).collect();
+        let dry = if dry_run { "dry run: " } else { "" };
+        println!("{dry}{}", counts.join(", "));
+    }
+    let fine = |c: &SourceChange| matches!(c.status, "added" | "exists" | "changed" | "unchanged");
+    if changes.iter().all(fine) {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
 fn run_short_title(
     id: &str,
     change: Option<short_title::Change>,
@@ -1374,10 +1665,10 @@ fn run_short_title(
     json: bool,
 ) -> Result<ExitCode, String> {
     if !is_source_id(id) {
-        return Err(format!("{id:?} is not a source's ID (a calibre UUID)"));
+        return Err(format!("{id:?} is not a source's ID"));
     }
     if library.is_none() {
-        eprintln!("warning: no calibre library given; only sources in the archive are known");
+        eprintln!("{NO_LIBRARY}");
     }
     let r = short_title(archive, library, id, change.as_ref(), dry_run)?;
     let title = r.title.as_deref().unwrap_or("");
@@ -1508,6 +1799,9 @@ fn run_ingest(clippings: &Path, archive: &Path, config: Option<&Path>, dry_run: 
 
 fn print_ingest(r: &IngestReport, dry_run: bool) {
     print_book_reports(&r.books, &r.saved, dry_run);
+    for (title, file) in &r.joined_sources {
+        println!("\n{title:?} is the source you added as {file}; its highlights are there.");
+    }
     let p = &r.parsed;
     let warnings =
         p.warnings.len() + r.orphan_notes.len() + r.joined_notes.len() + r.warnings.len();

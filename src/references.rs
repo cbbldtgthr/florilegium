@@ -62,9 +62,10 @@ pub struct Reference {
     pub after: Option<String>,
 }
 
-/// What to look for: one source, or the IDs of highlights.
+/// What to look for, in lower case for a source.
 struct Wanted {
-    source: Option<String>,
+    /// Every ID that leads to the source; none when looking for a highlight.
+    source: HashSet<String>,
     highlights: HashSet<String>,
 }
 
@@ -73,7 +74,8 @@ struct Wanted {
 pub struct AllReferences {
     /// By the highlight's current ID, also where a note has an old one.
     pub highlights: HashMap<String, Vec<Reference>>,
-    /// By the source's ID, in lower case. Only links to the source itself.
+    /// By the source's own ID, also where a note has another one of it. A source
+    /// that isn't in the archive goes by the ID in the note.
     pub sources: HashMap<String, Vec<Reference>>,
 }
 
@@ -84,6 +86,12 @@ pub fn all_references(notes: &Path, archive: &Archive) -> Result<AllReferences, 
     for e in archive.books.iter().flat_map(|b| &b.data.entries) {
         for id in std::iter::once(&e.id).chain(&e.aliases) {
             current.insert(id, &e.id);
+        }
+    }
+    let mut sources: HashMap<String, &str> = HashMap::new();
+    for b in &archive.books {
+        for id in b.data.book.ids() {
+            sources.insert(id.to_lowercase(), &b.data.book.id);
         }
     }
     let mut out = AllReferences::default();
@@ -109,7 +117,10 @@ pub fn all_references(notes: &Path, archive: &Archive) -> Result<AllReferences, 
                 let id = current[r.id.as_str()].to_string();
                 out.highlights.entry(id).or_default().push(r);
             }
-            Kind::Source => out.sources.entry(r.id.clone()).or_default().push(r),
+            Kind::Source => {
+                let id = sources.get(&r.id).map_or(r.id.clone(), |id| id.to_string());
+                out.sources.entry(id).or_default().push(r);
+            }
         }
     }
     Ok(out)
@@ -128,10 +139,17 @@ pub fn references(
         let id = id.to_lowercase();
         let mut highlights = HashSet::new();
         let mut title = None;
-        for b in Archive::load(archive)?.books {
-            let uuid = b.data.book.calibre_uuid.as_deref();
-            if uuid.is_some_and(|u| u.eq_ignore_ascii_case(&id)) {
-                title = Some(b.data.book.title);
+        let archive = Archive::load(archive)?;
+        if let Some(library) = library {
+            title = Sources::of(&archive, Some(library), None)?
+                .lookup(&id)
+                .title;
+        }
+        let mut source = HashSet::from([id.clone()]);
+        for b in archive.books {
+            if b.data.book.goes_by(&id) {
+                source.extend(b.data.book.ids().map(str::to_lowercase));
+                title = title.or(Some(b.data.book.title));
                 // A deleted highlight was still cited from this source.
                 for e in b.data.entries {
                     highlights.extend(e.aliases);
@@ -139,10 +157,6 @@ pub fn references(
                 }
             }
         }
-        if let Some(library) = library {
-            title = Sources::load(library, archive)?.lookup(&id).title;
-        }
-        let source = Some(id);
         (Kind::Source, Wanted { source, highlights }, title)
     } else if is_id_shaped(id) {
         let mut highlights = HashSet::from([id.to_string()]);
@@ -156,12 +170,10 @@ pub fn references(
                 }
             }
         }
-        let source = None;
+        let source = HashSet::new();
         (Kind::Highlight, Wanted { source, highlights }, title)
     } else {
-        return Err(format!(
-            "{id:?} is neither a source's ID (a calibre UUID) nor a highlight's"
-        ));
+        return Err(format!("{id:?} is neither a source's ID nor a highlight's"));
     };
 
     let mut found = Vec::new();
@@ -171,11 +183,10 @@ pub fn references(
                 .filter(|id| wanted.highlights.contains(*id))
                 .map(|id| vec![(Kind::Highlight, id.to_string())])
                 .unwrap_or_default(),
-            Part::Prose | Part::Frontmatter => wanted
-                .source
-                .iter()
-                .filter(|id| linked_sources(line).contains(id))
-                .map(|id| (Kind::Source, id.clone()))
+            Part::Prose | Part::Frontmatter => linked_sources(line)
+                .into_iter()
+                .filter(|id| wanted.source.contains(id))
+                .map(|id| (Kind::Source, id))
                 .collect(),
             Part::Code => Vec::new(),
         };

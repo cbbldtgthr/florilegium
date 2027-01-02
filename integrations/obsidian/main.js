@@ -124,7 +124,7 @@ class FlorilegiumPlugin extends Plugin {
     if (clipping.status !== "found") return;
     if (clipping.text) box.createEl("blockquote", { text: clipping.text });
     if (clipping.note) box.createDiv({ cls: "flor-note", text: clipping.note });
-    const { title, calibre_uuid: sourceId } = clipping.book;
+    const { title, id: sourceId } = clipping.book;
     const from = box.createDiv({ cls: "flor-source" });
     if (sourceId) this.addAction(from, title, "Notes that refer to this source", () => this.showReferences(sourceId));
     else from.createSpan({ text: title });
@@ -162,7 +162,7 @@ class FlorilegiumPlugin extends Plugin {
     return this.read("resolve", ["--", ...ids], ids.length);
   }
 
-  /** The sources with these IDs, or everything in calibre without any. */
+  /** The sources with these IDs, or every source without any. */
   async sources(ids = []) {
     return this.read("sources", [...this.library(), "--", ...ids], ids.length);
   }
@@ -286,8 +286,13 @@ class ReferencesPanel extends ItemView {
     if (source.authors.length) el.createDiv({ cls: "flor-source", text: source.authors.join(", ") });
     const facts = el.createDiv({ cls: "flor-source" });
     facts.createSpan({ text: `${source.highlights} ${source.highlights === 1 ? "highlight" : "highlights"} · ` });
-    if (source.open) this.plugin.addAction(facts, "Open in calibre", "Show it in calibre", () => window.open(source.open));
-    else facts.createSpan({ text: "no longer in calibre" });
+    const { open, web, calibre_uuid: known } = source;
+    if (open) this.plugin.addAction(facts, "Open in calibre", "Show it in calibre", () => window.open(open));
+    else facts.createSpan({ text: known ? "no longer in calibre" : "not in calibre yet" });
+    if (/^https?:/i.test(web ?? "")) {
+      facts.createSpan({ text: " · " });
+      this.plugin.addAction(facts, "Open on the web", web, () => window.open(web));
+    }
   }
 
   drawHighlight(el, found, clipping) {
@@ -382,3 +387,4 @@ class FlorilegiumSettings extends PluginSettingTab {
 
 module.exports = FlorilegiumPlugin;
 module.exports.aroundLink = aroundLink;
+module.exports.ReferencesPanel = ReferencesPanel;

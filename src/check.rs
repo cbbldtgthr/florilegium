@@ -11,6 +11,7 @@ use crate::calibre::WRITABLE_FORMAT;
 use crate::id::key_v1;
 use crate::norm::norm_v1;
 use crate::short_title::name_key;
+use crate::sources::is_source_id;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Issue {
@@ -46,6 +47,7 @@ pub fn check(dir: &Path) -> Vec<Issue> {
     let mut primary: BTreeMap<&str, Vec<(&str, &str)>> = BTreeMap::new();
     let mut alias: BTreeMap<&str, Vec<(&str, &str)>> = BTreeMap::new();
     let mut calibre_books: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    let mut source_ids: BTreeMap<String, Vec<&str>> = BTreeMap::new();
     let mut title_keys: BTreeMap<String, Vec<&str>> = BTreeMap::new();
 
     // Which sources a citation could mean, for each short title.
@@ -56,7 +58,7 @@ pub fn check(dir: &Path) -> Vec<Issue> {
         };
         let other = archive.books.iter().find(|o| {
             let o = &o.data.book;
-            (o.calibre_uuid != book.calibre_uuid || o.calibre_uuid.is_none())
+            o.id != book.id
                 && !std::ptr::eq(o, book)
                 && [&o.title, o.cited_as()]
                     .iter()
@@ -79,6 +81,15 @@ pub fn check(dir: &Path) -> Vec<Issue> {
                 None,
                 "not in canonical form; the next ingest will rewrite it".into(),
             );
+        }
+        for id in b.data.book.ids() {
+            let holders = source_ids.entry(id.to_lowercase()).or_default();
+            if !holders.contains(&file) {
+                holders.push(file);
+            }
+            if !is_source_id(id) {
+                issue(file, None, format!("the source's ID {id:?} is not a UUID"));
+            }
         }
         if let Some(u) = &b.data.book.calibre_uuid {
             calibre_books.entry(u).or_default().push(file);
@@ -237,6 +248,20 @@ pub fn check(dir: &Path) -> Vec<Issue> {
                     holders.len(),
                     holders.join(", ")
                 ),
+            );
+        }
+    }
+    for (id, holders) in &source_ids {
+        // Said already if it is calibre's.
+        let said = calibre_books
+            .iter()
+            .any(|(u, files)| files.len() > 1 && u.eq_ignore_ascii_case(id));
+        if holders.len() > 1 && !said {
+            let files = holders.join(", ");
+            issue(
+                holders[0],
+                None,
+                format!("the source's ID {id} leads to several files: {files}"),
             );
         }
     }

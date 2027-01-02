@@ -200,20 +200,23 @@ pub fn match_book(
 
 /// What a title and author list look like once noise is removed.
 #[derive(Debug, Clone, PartialEq)]
-struct Fingerprint {
+pub(crate) struct Fingerprint {
     main: BTreeSet<String>,
     full: BTreeSet<String>,
     authors: BTreeSet<String>,
 }
 
 impl Fingerprint {
-    fn of(title: &str, authors: &[String]) -> Fingerprint {
+    pub(crate) fn of(title: &str, authors: &[String]) -> Fingerprint {
         let title = norm_v1(title).to_lowercase();
         let without_groups = strip_groups(&title);
         let main = without_groups.split(':').next().unwrap_or("").to_string();
         Fingerprint {
             main: words(&main, true),
-            full: words(&without_groups, true),
+            full: Some(words(&without_groups, true))
+                .filter(|w| !w.is_empty())
+                // A title can be all in brackets.
+                .unwrap_or_else(|| words(&title, true)),
             authors: authors
                 .iter()
                 .flat_map(|a| words(&norm_v1(a).to_lowercase(), false))
@@ -221,8 +224,17 @@ impl Fingerprint {
         }
     }
 
+    /// Whether the whole titles have the same words, subtitles included.
+    pub(crate) fn same_title(&self, other: &Fingerprint) -> bool {
+        !self.full.is_empty() && self.full == other.full
+    }
+
+    pub(crate) fn has_authors(&self) -> bool {
+        !self.authors.is_empty()
+    }
+
     /// 0 to 1. Main titles carry most of the weight, authors confirm.
-    fn score(&self, other: &Fingerprint) -> f64 {
+    pub(crate) fn score(&self, other: &Fingerprint) -> f64 {
         let title = jaccard(&self.main, &other.main).max(jaccard(&self.full, &other.full));
         if self.authors.is_empty() || other.authors.is_empty() {
             title

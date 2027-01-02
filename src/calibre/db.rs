@@ -23,6 +23,8 @@ pub struct CalibreBook {
     pub authors: Vec<String>,
     /// Format (e.g. `EPUB`) to the file path relative to the library root.
     pub formats: BTreeMap<String, PathBuf>,
+    /// By type as calibre names it, e.g. `isbn`.
+    pub identifiers: BTreeMap<String, String>,
 }
 
 /// One row of the `annotations` table.
@@ -99,6 +101,7 @@ impl Library {
                     title,
                     authors: Vec::new(),
                     formats: BTreeMap::new(),
+                    identifiers: BTreeMap::new(),
                 },
             );
         }
@@ -137,7 +140,60 @@ impl Library {
                 b.formats.insert(format.to_uppercase(), file);
             }
         }
+
+        let mut stmt = self
+            .conn
+            .prepare("SELECT book, type, val FROM identifiers")
+            .map_err(q)?;
+        for row in stmt
+            .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get(1)?, r.get(2)?)))
+            .map_err(q)?
+        {
+            let (book, name, value) = row.map_err(q)?;
+            if let Some(b) = books.get_mut(&book) {
+                b.identifiers.insert(name, value);
+            }
+        }
         Ok(books)
+    }
+
+    /// Each book's value in a custom column the user added in calibre, by the
+    /// column's lookup name, such as `#kind`.
+    pub fn column(&self, name: &str) -> Result<BTreeMap<i64, String>, String> {
+        let q = |e: rusqlite::Error| format!("cannot read calibre's column {name}: {e}");
+        let label = name.strip_prefix('#').unwrap_or(name);
+        let found: Option<(i64, String, bool, bool)> = self
+            .conn
+            .query_row(
+                "SELECT id, datatype, is_multiple, normalized FROM custom_columns WHERE label = ?1",
+                [label],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )
+            .optional()
+            .map_err(q)?;
+        let Some((id, datatype, multiple, normalized)) = found else {
+            return Err(format!(
+                "calibre has no column with the lookup name #{label}"
+            ));
+        };
+        if multiple || !matches!(datatype.as_str(), "text" | "enumeration") {
+            return Err(format!(
+                "calibre's column #{label} has to hold one text or one of fixed values per book"
+            ));
+        }
+        // The number comes from calibre's own table, never from the user.
+        let sql = if normalized {
+            format!(
+                "SELECT l.book, v.value FROM books_custom_column_{id}_link l JOIN custom_column_{id} v ON v.id = l.value"
+            )
+        } else {
+            format!("SELECT book, value FROM custom_column_{id}")
+        };
+        let mut stmt = self.conn.prepare(&sql).map_err(q)?;
+        let rows = stmt
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+            .map_err(q)?;
+        rows.collect::<Result<_, _>>().map_err(q)
     }
 
     /// The text calibre extracted from a book's format for its full-text
