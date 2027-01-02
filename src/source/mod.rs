@@ -35,7 +35,7 @@ pub struct Stores<'a> {
 }
 
 impl Stores<'_> {
-    fn sources(&self, archive: &Archive) -> Result<Sources, String> {
+    pub(crate) fn sources(&self, archive: &Archive) -> Result<Sources, String> {
         Sources::of(archive, self.library, self.kind_column)
     }
 }
@@ -110,7 +110,7 @@ impl Match {
 }
 
 /// The JSON object on a line.
-fn object(line: &str) -> Result<Map<String, Value>, String> {
+pub(crate) fn object(line: &str) -> Result<Map<String, Value>, String> {
     match serde_json::from_str(line) {
         Ok(Value::Object(o)) => Ok(o),
         Ok(_) => Err("not a JSON object".into()),
@@ -122,21 +122,14 @@ fn object(line: &str) -> Result<Map<String, Value>, String> {
 fn apply(book: &mut Book, given: &Map<String, Value>) -> Result<(), String> {
     let details = book.details.get_or_insert_default();
     for (field, value) in given {
-        let text = || match value {
-            Value::Null => Ok(None),
-            Value::String(s) => {
-                let s = s.split_whitespace().collect::<Vec<_>>().join(" ");
-                Ok((!s.is_empty()).then_some(s))
-            }
-            _ => Err(format!("`{field}` has to be text")),
-        };
+        let text = || words(field, value);
         match field.as_str() {
             "title" => {
                 book.title = text()?.ok_or("`title` is empty")?;
                 details.own.push(field.clone());
             }
             "authors" => {
-                book.authors = authors(value)?;
+                book.authors = names(field, value)?;
                 details.own.push(field.clone());
             }
             "kind" => details.kind = text()?.map(|k| k.to_lowercase()),
@@ -176,8 +169,20 @@ fn apply(book: &mut Book, given: &Map<String, Value>) -> Result<(), String> {
     Ok(())
 }
 
-fn authors(value: &Value) -> Result<Vec<String>, String> {
-    let wrong = || "`authors` has to be a list of names".to_string();
+/// Text with its spacing tidied; `None` for null or nothing.
+pub(crate) fn words(field: &str, value: &Value) -> Result<Option<String>, String> {
+    match value {
+        Value::Null => Ok(None),
+        Value::String(s) => {
+            let s = s.split_whitespace().collect::<Vec<_>>().join(" ");
+            Ok((!s.is_empty()).then_some(s))
+        }
+        _ => Err(format!("`{field}` has to be text")),
+    }
+}
+
+pub(crate) fn names(field: &str, value: &Value) -> Result<Vec<String>, String> {
+    let wrong = || format!("`{field}` has to be a list of names");
     if value.is_null() {
         return Ok(Vec::new());
     }
@@ -192,7 +197,7 @@ fn authors(value: &Value) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
-fn day(field: &str, value: &Value) -> Result<Option<String>, String> {
+pub(crate) fn day(field: &str, value: &Value) -> Result<Option<String>, String> {
     match date(field, value) {
         Ok(Some(d)) if d.len() != 10 => Err(()),
         other => other.map_err(|_| ()),

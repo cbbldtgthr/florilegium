@@ -7,6 +7,8 @@ use jiff::civil::Date;
 
 use florilegium::add::{AddReport, add};
 use florilegium::archive::Archive;
+use florilegium::author::change as author_change;
+use florilegium::author::list::authors;
 use florilegium::browse;
 use florilegium::calibre::db::Library;
 use florilegium::check::check;
@@ -380,6 +382,22 @@ enum Command {
         #[command(subcommand)]
         command: SourceCommand,
     },
+    /// List every author with a record, or look up IDs
+    Authors {
+        /// Authors' IDs, as links to them have
+        ids: Vec<String>,
+        /// Only this kind, such as person or channel (repeatable)
+        #[arg(long, conflicts_with = "ids")]
+        kind: Vec<String>,
+        #[command(flatten)]
+        stores: StoreArgs,
+    },
+    /// Keep a record of each author, so that a note can link to them: collect them
+    /// from the sources, add, correct, join or take them out
+    Author {
+        #[command(subcommand)]
+        command: AuthorCommand,
+    },
     /// Show the short title citations use for a source, or change it. The full
     /// title stays too. Exits 1 if another source goes by that name already
     ShortTitle {
@@ -414,10 +432,13 @@ enum Command {
         json: bool,
     },
     /// Find every place in a folder of Markdown notes that refers to a source
-    /// (links to it, and highlights cited from it) or to one highlight
+    /// (links to it, and highlights cited from it), to an author or to one highlight
     References {
-        /// A source's ID or a highlight's (may start with `-`)
+        /// A source's ID, an author's or a highlight's (may start with `-`)
         id: String,
+        /// For an author: also what refers to any of their sources
+        #[arg(long = "sources")]
+        of_sources: bool,
         /// The folder of notes; read as it is now, folders inside it included
         #[arg(long, env = "FLOR_NOTES")]
         notes: PathBuf,
@@ -434,6 +455,77 @@ enum Command {
         /// One JSON object in a stable, versioned shape for other tools
         #[arg(long)]
         json: bool,
+    },
+}
+
+#[derive(Subcommand)]
+enum AuthorCommand {
+    /// Give every author named by a source in the archive or calibre a record,
+    /// and so an ID and a link. Those that have one stay as they are
+    Collect {
+        /// Report what would change, IDs included, without writing anything
+        #[arg(long)]
+        dry_run: bool,
+        #[command(flatten)]
+        stores: StoreArgs,
+    },
+    /// Add authors, also without a source. Reads one JSON object per line:
+    /// `name`, and optionally `other_names` (a list), `kind` (person, channel,
+    /// organisation...) and `created` (the day you first noted them; today if
+    /// left out, null if unknown). For another author with a name that is taken,
+    /// give `"new": true` and the `sources` (IDs) where it means this one.
+    /// Exits 1 if a line needs attention
+    Add {
+        /// The file with the authors; `-` reads standard input
+        #[arg(default_value = "-")]
+        file: PathBuf,
+        /// Report what would change, IDs included, without writing anything
+        #[arg(long)]
+        dry_run: bool,
+        #[command(flatten)]
+        stores: StoreArgs,
+    },
+    /// Correct authors. Reads one JSON object per line: the author's `id`, and
+    /// the fields to change, as `add` takes them; null takes one away. The ID
+    /// stays, and a replaced name still leads here. Exits 1 if a line needs
+    /// attention
+    Edit {
+        /// The file with the changes; `-` reads standard input
+        #[arg(default_value = "-")]
+        file: PathBuf,
+        /// Report what would change without writing anything
+        #[arg(long)]
+        dry_run: bool,
+        #[command(flatten)]
+        stores: StoreArgs,
+    },
+    /// Make two authors one. The first keeps its ID and name; the other's lead
+    /// to it too. Without IDs, suggest which names may be one author's
+    Join {
+        /// The author to keep
+        #[arg(requires = "other")]
+        id: Option<String>,
+        /// The author that becomes part of it
+        other: Option<String>,
+        /// Report what would change without writing anything
+        #[arg(long)]
+        dry_run: bool,
+        #[command(flatten)]
+        stores: StoreArgs,
+    },
+    /// Take out an author that no source names and no note links to; otherwise
+    /// they stay, and it exits 1
+    Remove {
+        /// The author's ID
+        id: String,
+        /// The folder of Markdown notes to search for links first
+        #[arg(long, env = "FLOR_NOTES")]
+        notes: PathBuf,
+        /// Report what would change without writing anything
+        #[arg(long)]
+        dry_run: bool,
+        #[command(flatten)]
+        stores: StoreArgs,
     },
 }
 
@@ -695,6 +787,16 @@ fn main() -> ExitCode {
             eprintln!("{e}");
             ExitCode::FAILURE
         }),
+        Command::Authors { ids, kind, stores } => {
+            run_authors(&ids, &kind, &stores).unwrap_or_else(|e| {
+                eprintln!("{e}");
+                ExitCode::FAILURE
+            })
+        }
+        Command::Author { command } => run_author(command).unwrap_or_else(|e| {
+            eprintln!("{e}");
+            ExitCode::FAILURE
+        }),
         Command::ShortTitle {
             id,
             set,
@@ -719,12 +821,16 @@ fn main() -> ExitCode {
         }
         Command::References {
             id,
+            of_sources,
             notes,
             archive,
             library,
             config,
             json,
-        } => run_references(&id, &notes, &archive, library, config.as_deref(), json),
+        } => {
+            let what = (id.as_str(), of_sources);
+            run_references(what, &notes, &archive, library, config.as_deref(), json)
+        }
     }
 }
 
@@ -1527,6 +1633,165 @@ fn run_sources(
 
 const NO_LIBRARY: &str = "warning: no calibre library given; only sources in the archive are known";
 
+/// The day it is now, in the archive's time zone.
+fn today(config: &Config) -> Result<jiff::civil::Date, String> {
+    let tz = &config.parse_config().timezone;
+    let tz = jiff::tz::TimeZone::get(tz).map_err(|e| e.to_string())?;
+    Ok(jiff::Timestamp::now().to_zoned(tz).date())
+}
+
+fn run_authors(ids: &[String], kinds: &[String], args: &StoreArgs) -> Result<ExitCode, String> {
+    let config = Config::load(args.config.as_deref(), &args.archive)?;
+    let library = args.library.clone().or(config.calibre.library);
+    if library.is_none() {
+        eprintln!("{NO_LIBRARY}");
+    }
+    if let Some(id) = ids.iter().find(|id| !is_source_id(id)) {
+        return Err(format!("{id:?} is not an author's ID"));
+    }
+    let archive = Archive::load(&args.archive)?;
+    let sources = Sources::of(&archive, library.as_deref(), None)?.all();
+    let mut found = authors(&archive.authors, &sources, ids);
+    if !kinds.is_empty() {
+        let is = |k: &String| kinds.iter().any(|x| x.eq_ignore_ascii_case(k));
+        found.retain(|a| a.kind.as_ref().is_some_and(is));
+    }
+    use std::io::Write;
+    let mut out = std::io::stdout().lock();
+    for a in &found {
+        let line = if args.json {
+            serde_json::to_string(a).expect("authors serialise")
+        } else if ids.is_empty() {
+            a.line()
+        } else if let (Some(name), Some(link)) = (&a.name, &a.link) {
+            let mut lines = vec![name.clone()];
+            if !a.other_names.is_empty() {
+                lines.push(format!("also {}", a.other_names.join("; ")));
+            }
+            lines.extend(a.sources.iter().map(|s| format!("    {}", s.title)));
+            lines.push(link.clone());
+            lines.join("\n")
+        } else {
+            eprintln!("{}: no author has this ID", a.queried);
+            continue;
+        };
+        // A closed pipe (fzf exiting early) just ends the listing.
+        if writeln!(out, "{line}").is_err() {
+            break;
+        }
+    }
+    let unknown = found.iter().any(|a| a.status == "unknown");
+    Ok(if unknown {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    })
+}
+
+fn run_author(command: AuthorCommand) -> Result<ExitCode, String> {
+    let (args, dry_run) = match &command {
+        AuthorCommand::Collect { stores, dry_run }
+        | AuthorCommand::Add {
+            stores, dry_run, ..
+        }
+        | AuthorCommand::Edit {
+            stores, dry_run, ..
+        }
+        | AuthorCommand::Join {
+            stores, dry_run, ..
+        }
+        | AuthorCommand::Remove {
+            stores, dry_run, ..
+        } => (stores, *dry_run),
+    };
+    let config = Config::load(args.config.as_deref(), &args.archive)?;
+    let library = args.library.clone().or(config.calibre.library.clone());
+    if library.is_none() {
+        eprintln!("{NO_LIBRARY}");
+    }
+    let stores = Stores {
+        archive: &args.archive,
+        library: library.as_deref(),
+        kind_column: None,
+        threshold: config.derive_config().book_match.threshold,
+    };
+    let is_id = |id: &str| {
+        let ok = is_source_id(id).then_some(());
+        ok.ok_or_else(|| format!("{id:?} is not an author's ID"))
+    };
+    let changes = match &command {
+        AuthorCommand::Collect { .. } => author_change::collect(stores, dry_run)?,
+        AuthorCommand::Add { file, .. } => {
+            author_change::add(&read_input(file)?, stores, today(&config)?, dry_run)?
+        }
+        AuthorCommand::Edit { file, .. } => {
+            author_change::edit(&read_input(file)?, stores, dry_run)?
+        }
+        AuthorCommand::Join {
+            id: Some(id),
+            other,
+            ..
+        } => {
+            let other = other.as_deref().unwrap_or("");
+            is_id(id)?;
+            is_id(other)?;
+            vec![author_change::join(id, other, stores.archive, dry_run)?]
+        }
+        AuthorCommand::Join { id: None, .. } => {
+            let pairs = author_change::suggest(stores)?;
+            for p in &pairs {
+                if args.json {
+                    println!("{}", serde_json::to_string(p).expect("pairs serialise"));
+                } else {
+                    println!("{}  /  {}", p.name, p.other_name);
+                    println!("    flor author join {} {}", p.id, p.other_id);
+                }
+            }
+            if !args.json {
+                println!("{} pair(s) that may be one author", pairs.len());
+            }
+            return Ok(ExitCode::SUCCESS);
+        }
+        AuthorCommand::Remove { id, notes, .. } => {
+            is_id(id)?;
+            vec![author_change::remove(id, stores, notes, dry_run)?]
+        }
+    };
+    let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+    for c in &changes {
+        *counts.entry(c.status).or_default() += 1;
+        if args.json {
+            println!("{}", serde_json::to_string(c).expect("results serialise"));
+            continue;
+        }
+        let line = c.line.map_or(String::new(), |n| format!("line {n}: "));
+        let what = c.link.as_deref().unwrap_or("");
+        println!("{line}{}  {what}", c.status);
+        if let Some(e) = &c.error {
+            println!("    {e}");
+        }
+        for r in &c.references {
+            println!("    {}:{}", r.file, r.line);
+        }
+    }
+    if !args.json {
+        let counts: Vec<String> = counts.iter().map(|(s, n)| format!("{n} {s}")).collect();
+        let counts = if counts.is_empty() {
+            "nothing new".into()
+        } else {
+            counts.join(", ")
+        };
+        println!("{}{counts}", if dry_run { "dry run: " } else { "" });
+    }
+    let wrong =
+        |c: &author_change::AuthorChange| matches!(c.status, "error" | "unknown" | "linked");
+    Ok(if changes.iter().any(wrong) {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    })
+}
+
 fn run_source(command: SourceCommand) -> Result<ExitCode, String> {
     let args = match &command {
         SourceCommand::Add { stores, .. }
@@ -1557,10 +1822,7 @@ fn run_source(command: SourceCommand) -> Result<ExitCode, String> {
             let input = read_input(file)?;
             let changes = match &command {
                 SourceCommand::Add { .. } => {
-                    let tz = jiff::tz::TimeZone::get(&config.parse_config().timezone)
-                        .map_err(|e| e.to_string())?;
-                    let today = jiff::Timestamp::now().to_zoned(tz).date();
-                    add_sources(&input, stores, today, *dry_run)?
+                    add_sources(&input, stores, today(&config)?, *dry_run)?
                 }
                 _ => edit(&input, stores, *dry_run)?,
             };
@@ -1714,7 +1976,7 @@ fn run_short_title(
 }
 
 fn run_references(
-    id: &str,
+    (id, of_sources): (&str, bool),
     notes: &Path,
     archive: &Path,
     library: Option<PathBuf>,
@@ -1723,7 +1985,7 @@ fn run_references(
 ) -> ExitCode {
     let result = Config::load(config, archive).and_then(|config| {
         let library = library.or(config.calibre.library);
-        references(id, notes, archive, library.as_deref())
+        references(id, notes, archive, library.as_deref(), of_sources)
     });
     let r = match result {
         Ok(r) => r,
@@ -1745,7 +2007,7 @@ fn run_references(
     for x in &r.references {
         println!("{}:{}", x.file, x.line);
         match x.kind {
-            Kind::Source => println!("    {}", x.text),
+            Kind::Source | Kind::Author => println!("    {}", x.text),
             Kind::Highlight => {
                 // The line is only an ID and a title, so show what led to it.
                 if let Some(before) = &x.before {

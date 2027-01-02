@@ -81,35 +81,26 @@ title is stored in the same file, so neither has to move. To settle:
 - A file whose short title is removed is deleted today if nothing else is in it. It has
   to stay once it is the source's record.
 
-### Link to an author
-`flor:author/ID` should cite an author the way `flor:source/ID` cites a source, with
-lookup, `find`, the Obsidian panel and `references` to match. `references` for an author
-finds links to the author and, on request, notes that refer to any of their sources.
-Needs the item above, since a source's record is what names its authors.
+### Show an author in Obsidian and on the browse page
+`flor:author/ID` links work in `flor` only. In Obsidian, clicking one should open the side
+panel as a link to a source does, with the notes that refer to the author and the author's
+sources. `flor browse` could have a page for each author, with what they made and your
+notes about them. `flor authors` and `flor references --sources` have what both need.
 
-- calibre gives an author only a row number, which a rebuilt library can change, so the
-  ID is the archive's own. Once given it never moves, also when the name is corrected.
-- One author can go by several names ("Mara Penn", "Mara J. Penn"), so an author keeps
-  its other names, and all lead to one ID. Joining two authors keeps both IDs working, as
-  an entry's aliases do. Two people can share a name, so names alone must not join them.
-- "Unknown" and an empty name are not authors.
-- Kindle files write "Penn, Mara" where calibre has "Mara Penn".
-- The author records can't be `.json` files beside the books, since each is read as one.
-
+### Keep the channels as a video's authors
 By default, a video's authors are the channel or channels that published it, as YouTube
 lists them, whoever speaks in it. More can be added by hand: someone whose books are in
 the library and who speaks in a video on another channel can be an author of that video
 too, under the same ID as for the books. An author added by hand stays when the channels
-are read again. Still to decide: is a channel named after a person the same author as that
-person?
+are read again.
 
 ### Correct videos that have the speaker as author
 calibre's author for a video is now sometimes the speaker instead of the channel, and
 nothing says which. Make the channel or channels from the video's page its authors. The
 speaker stays one only where the user wants that, so show those videos and ask. Who speaks
 belongs in the transcript, as speaker labels, so make sure a transcript has those before a
-speaker is taken off, or the name is lost. Do this before authors get IDs, so that no
-speaker gets one just for that.
+speaker is taken off, or the name is lost. A speaker who then has no source left keeps an
+author record until `flor author remove` takes it out.
 
 ---
 

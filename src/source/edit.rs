@@ -93,6 +93,10 @@ fn edit_one(
         return Ok(());
     }
     let blank = BookFile::new(new.clone()).is_blank();
+    if given.contains_key("authors") {
+        let created = new.details.as_ref().and_then(|d| d.created.as_ref());
+        archive.authors.add_missing(&new.authors, &own_id, created);
+    }
     match at {
         Some(i) => {
             archive.books[i].data.book = new;

@@ -43,6 +43,8 @@ pub struct Source {
     /// What `link` calls it, if it has a short title.
     pub short_title: Option<String>,
     pub authors: Vec<String>,
+    /// Which author each name means; null for one without a record.
+    pub author_ids: Vec<Option<String>>,
     /// A year, month or day.
     pub published: Option<String>,
     pub first_published: Option<String>,
@@ -149,7 +151,12 @@ impl Sources {
             });
         }
 
-        for s in &mut all {
+        for (i, s) in all.iter_mut().enumerate() {
+            let is_this = |id: &str| by_id.get(&id.to_lowercase()) == Some(&i);
+            let known = s.authors.iter().map(|n| archive.authors.named(n, is_this));
+            s.author_ids = known
+                .map(|a| a.map(|a| archive.authors.all[a].id.clone()))
+                .collect();
             let name = s.short_title.as_ref().or(s.title.as_ref());
             s.link = name.zip(s.id.as_ref()).map(|(name, id)| link(name, id));
         }
@@ -226,6 +233,7 @@ fn source(own: Option<&Book>, calibre: Option<&CalibreBook>) -> Source {
         title,
         subtitle: details.subtitle,
         short_title: own.and_then(|b| b.short_title.clone()),
+        author_ids: Vec::new(),
         authors: authors.unwrap_or_default(),
         published: details.published,
         first_published: details.first_published,
@@ -326,6 +334,10 @@ pub fn is_source_id(id: &str) -> bool {
 
 /// `[title](flor:source/ID)`, with the title escaped so that it reads as it is.
 pub fn link(title: &str, id: &str) -> String {
+    link_to(LINK_PREFIX, title, id)
+}
+
+pub(crate) fn link_to(prefix: &str, title: &str, id: &str) -> String {
     let mut text = String::new();
     for c in flat(title).chars() {
         if matches!(c, '\\' | '[' | ']' | '`' | '*' | '_' | '<') {
@@ -333,7 +345,7 @@ pub fn link(title: &str, id: &str) -> String {
         }
         text.push(c);
     }
-    format!("[{text}]({LINK_PREFIX}{id})")
+    format!("[{text}]({prefix}{id})")
 }
 
 /// calibre's own link to a book. calibre names a library by its folder, with

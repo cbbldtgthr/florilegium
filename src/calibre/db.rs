@@ -116,7 +116,8 @@ impl Library {
         {
             let (book, name) = row.map_err(q)?;
             if let Some(b) = books.get_mut(&book) {
-                b.authors.push(name);
+                // calibre keeps a comma in a name as `|`.
+                b.authors.push(name.replace('|', ","));
             }
         }
 

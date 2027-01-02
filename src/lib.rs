@@ -1,5 +1,6 @@
 pub mod add;
 pub mod archive;
+pub mod author;
 pub mod browse;
 pub mod calibre;
 pub mod cfi;

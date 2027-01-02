@@ -84,6 +84,7 @@ impl World {
             &self.path("notes"),
             &self.path("archive"),
             Some(&library),
+            false,
         )
         .unwrap()
     }
@@ -228,7 +229,9 @@ fn an_unknown_id_is_still_searched_for() {
     let r = w.references(GONE);
     assert_eq!((r.status, r.title, r.count), ("unknown", None, 1));
 
-    let err = |id: &str, notes: &Path| references(id, notes, &w.path("archive"), None).unwrap_err();
+    let err = |id: &str, notes: &Path| {
+        references(id, notes, &w.path("archive"), None, false).unwrap_err()
+    };
     assert!(err("The Orchard Ledger", &w.path("notes")).contains("neither"));
     assert!(err(GONE, &w.path("nowhere")).contains("nowhere"));
 }

@@ -297,7 +297,7 @@ software you use later.
 ```json
 {"version":1,"queried":"11111111-…","status":"found","id":"11111111-…","kind":"book",
  "title":"The Orchard Ledger","subtitle":null,"short_title":null,"authors":["Mara Penn"],
- "published":"2019","first_published":null,"created":"2026-02-01","identifiers":{"isbn":"9780306406157"},
+ "author_ids":["33333333-…"],"published":"2019","first_published":null,"created":"2026-02-01","identifiers":{"isbn":"9780306406157"},
  "formats":["EPUB"],"highlights":2,"calibre_uuid":"11111111-…","in_calibre":true,
  "open":"calibre://show-book/My_Library/7","web":null,
  "link":"[The Orchard Ledger](flor:source/11111111-…)"}
@@ -305,8 +305,66 @@ software you use later.
 
 `status` is `found` or `unknown`. `open` shows the book in calibre, and is null if
 calibre doesn't have it. `web` is its address on the web. `created` is the day you first
-noted the source, where known. `flor highlights --book ID`
+noted the source, where known. `author_ids` has an ID for each of the `authors`, or null for
+one without a record. `flor highlights --book ID`
 lists its highlights.
+
+### An author
+
+An author has a link too, and can be a person, a channel or an organisation:
+
+```markdown
+I met [Mara Penn](flor:author/33333333-2222-4333-8444-555555555555) at the fair.
+```
+
+Each author has a record in the archive, in `authors.json`. This gives one to every author
+your sources name who has none yet:
+
+```bash
+flor author collect
+```
+
+Run it again when calibre has new books. It leaves the records there are alone. Sources
+added with `flor source add` bring their authors with them.
+
+`just find-author` searches the authors and copies the link. `flor authors` lists them, and
+`flor authors ID --json` looks one up:
+
+```json
+{"version":1,"queried":"33333333-…","status":"found","id":"33333333-…","name":"Mara Penn",
+ "other_names":["Mara J. Penn"],"kind":"person","created":"2026-02-01",
+ "sources":[{"id":"11111111-…","title":"The Orchard Ledger"}],
+ "link":"[Mara Penn](flor:author/33333333-…)"}
+```
+
+`created` is the day you first noted the author, where known. Correct a record, or add an
+author you have no source by, with one JSON object per line:
+
+```bash
+echo '{"id":"33333333-2222-4333-8444-555555555555","kind":"person","created":"2021-03-04"}' | flor author edit
+echo '{"name":"Ivo Stone","other_names":["I. Stone"],"kind":"person"}' | flor author add
+```
+
+The ID stays when the name changes, and the old name still leads to the same author. Your
+sources are not changed.
+
+Books often spell one author in several ways. `flor author join` lists the names that may
+be one author's, and gives the command that joins them. It joins none by itself. Links to
+either author keep working:
+
+```bash
+flor author join
+flor author join 33333333-2222-4333-8444-555555555555 44444444-2222-4333-8444-555555555555
+```
+
+A source names its authors, so the same name means the same author everywhere. If two
+authors share a name, say in which sources it is the second one:
+
+```bash
+echo '{"name":"Mara Penn","new":true,"kind":"channel","sources":["22222222-2222-4333-8444-555555555555"]}' | flor author add
+```
+
+`flor author remove ID` takes out an author that no source names and no note links to.
 
 ### Sources calibre doesn't have yet
 
@@ -375,7 +433,8 @@ kind_column = "#kind"
 
 `flor references` takes a source's ID and a folder of Markdown notes, and finds every
 link to the source and every highlight cited from it. Give it a highlight's ID to find
-only that one:
+only that one. Give it an author's to find the links to the author, or with `--sources` also
+every reference to what they made:
 
 ```bash
 flor references 11111111-2222-4333-8444-555555555555 --notes /path/to/notes --json

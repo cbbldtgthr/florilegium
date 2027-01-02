@@ -1,6 +1,6 @@
-//! `references`: which notes refer to a source or a highlight.
+//! `references`: which notes refer to a source, an author or a highlight.
 //!
-//! Two things refer: a link to a source (`flor:source/ID`), and a line in a
+//! Two things refer: a link (`flor:source/ID`, `flor:author/ID`), and a line in a
 //! `flor` code block, which cites a highlight and so its source too. The notes
 //! are read as they are now; there is no index.
 //!
@@ -17,6 +17,7 @@ use std::path::{Path, PathBuf};
 use serde::Serialize;
 
 use crate::archive::Archive;
+use crate::author;
 use crate::check::is_id_shaped;
 use crate::sources::{LINK_PREFIX, Sources, is_source_id};
 
@@ -28,6 +29,7 @@ pub const REFERENCES_VERSION: u32 = 1;
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
     Source,
+    Author,
     Highlight,
 }
 
@@ -40,7 +42,8 @@ pub struct References {
     /// `found`, or `unknown` if neither the archive nor calibre has the ID.
     /// Notes may still refer to an unknown ID, so they are searched either way.
     pub status: &'static str,
-    /// The source's title, also for a highlight; null when unknown.
+    /// The source's title, also for a highlight, or the author's name; null when
+    /// unknown.
     pub title: Option<String>,
     pub count: usize,
     /// By file, then line.
@@ -53,7 +56,7 @@ pub struct Reference {
     pub file: String,
     /// Counted from 1.
     pub line: usize,
-    /// Whether the note links to the source or cites a highlight.
+    /// Whether the note links to the source or author, or cites a highlight.
     pub kind: Kind,
     /// The ID as the note has it, which can be an old alias.
     pub id: String,
@@ -76,10 +79,12 @@ pub struct SourceNote {
     pub text: String,
 }
 
-/// What to look for, in lower case for a source.
+/// What to look for, in lower case for a source or an author.
+#[derive(Default)]
 struct Wanted {
     /// Every ID that leads to the source; none when looking for a highlight.
     source: HashSet<String>,
+    authors: HashSet<String>,
     highlights: HashSet<String>,
 }
 
@@ -120,7 +125,7 @@ pub fn all_references(notes: &Path, archive: &Archive) -> Result<AllReferences, 
                 .map(|id| (Kind::Highlight, id.to_string()))
                 .into_iter()
                 .collect(),
-            Part::Prose | Part::Frontmatter => linked_sources(line)
+            Part::Prose | Part::Frontmatter => linked(line, LINK_PREFIX)
                 .into_iter()
                 .map(|id| (Kind::Source, id))
                 .collect(),
@@ -142,6 +147,7 @@ pub fn all_references(notes: &Path, archive: &Archive) -> Result<AllReferences, 
                 let id = current[r.id.as_str()].to_string();
                 out.highlights.entry(id).or_default().push(r);
             }
+            Kind::Author => {}
             Kind::Source => {
                 out.sources.entry(own_id(&r.id)).or_default().push(r);
             }
@@ -151,54 +157,74 @@ pub fn all_references(notes: &Path, archive: &Archive) -> Result<AllReferences, 
 }
 
 /// Every place in the Markdown files under `notes` that refers to `id`, a
-/// source's or a highlight's. Without a `library`, a source without highlights
-/// is `unknown`.
+/// source's, an author's or a highlight's. Without a `library`, a source without
+/// highlights is `unknown`. `of_sources` adds what refers to an author's sources.
 pub fn references(
     id: &str,
     notes: &Path,
     archive: &Path,
     library: Option<&Path>,
+    of_sources: bool,
 ) -> Result<References, String> {
-    let (kind, wanted, title) = if is_source_id(id) {
+    let mut wanted = Wanted::default();
+    let mut title = None;
+    let kind;
+    if is_source_id(id) {
         let id = id.to_lowercase();
-        let mut highlights = HashSet::new();
-        let mut title = None;
         let archive = Archive::load(archive)?;
-        if let Some(library) = library {
-            title = Sources::of(&archive, Some(library), None)?
-                .lookup(&id)
-                .title;
+        let author = archive.authors.find(&id).map(|i| &archive.authors.all[i]);
+        let mut sources = HashSet::new();
+        if let Some(a) = author {
+            kind = Kind::Author;
+            title = Some(a.name.clone());
+            wanted.authors.extend(a.ids().map(str::to_lowercase));
+            if of_sources {
+                let all = Sources::of(&archive, library, None)?.all().into_iter();
+                let theirs = all.filter(|s| s.author_ids.iter().flatten().any(|i| *i == a.id));
+                sources.extend(theirs.filter_map(|s| s.id));
+            }
+        } else {
+            kind = Kind::Source;
+            if let Some(library) = library {
+                title = Sources::of(&archive, Some(library), None)?
+                    .lookup(&id)
+                    .title;
+            }
+            // Unless something turns out to have this ID, it can be an author's.
+            wanted.authors.insert(id.clone());
+            sources.insert(id);
         }
-        let mut source = HashSet::from([id.clone()]);
-        for b in archive.books {
-            if b.data.book.goes_by(&id) {
-                source.extend(b.data.book.ids().map(str::to_lowercase));
-                title = title.or(Some(b.data.book.title));
-                // A deleted highlight was still cited from this source.
-                for e in b.data.entries {
-                    highlights.extend(e.aliases);
-                    highlights.insert(e.id);
-                }
+        for b in &archive.books {
+            let book = &b.data.book;
+            if !sources.iter().any(|id| book.goes_by(id)) {
+                continue;
+            }
+            wanted.source.extend(book.ids().map(str::to_lowercase));
+            title = title.or_else(|| Some(book.title.clone()));
+            // A deleted highlight was still cited from this source.
+            for e in &b.data.entries {
+                wanted.highlights.extend(e.aliases.iter().cloned());
+                wanted.highlights.insert(e.id.clone());
             }
         }
-        (Kind::Source, Wanted { source, highlights }, title)
+        wanted.source.extend(sources);
     } else if is_id_shaped(id) {
-        let mut highlights = HashSet::from([id.to_string()]);
-        let mut title = None;
+        kind = Kind::Highlight;
+        wanted.highlights.insert(id.to_string());
         for b in Archive::load(archive)?.books {
             for e in b.data.entries {
                 if e.id == id || e.aliases.iter().any(|a| a == id) {
                     title = Some(b.data.book.title.clone());
-                    highlights.extend(e.aliases);
-                    highlights.insert(e.id);
+                    wanted.highlights.extend(e.aliases);
+                    wanted.highlights.insert(e.id);
                 }
             }
         }
-        let source = HashSet::new();
-        (Kind::Highlight, Wanted { source, highlights }, title)
     } else {
-        return Err(format!("{id:?} is neither a source's ID nor a highlight's"));
-    };
+        return Err(format!(
+            "{id:?} is neither a source's or an author's ID nor a highlight's"
+        ));
+    }
 
     let mut found = Vec::new();
     for (name, note) in read_notes(notes)? {
@@ -207,11 +233,16 @@ pub fn references(
                 .filter(|id| wanted.highlights.contains(*id))
                 .map(|id| vec![(Kind::Highlight, id.to_string())])
                 .unwrap_or_default(),
-            Part::Prose | Part::Frontmatter => linked_sources(line)
-                .into_iter()
-                .filter(|id| wanted.source.contains(id))
-                .map(|id| (Kind::Source, id))
-                .collect(),
+            Part::Prose | Part::Frontmatter => {
+                let sources = linked(line, LINK_PREFIX).into_iter();
+                let authors = linked(line, author::LINK_PREFIX).into_iter();
+                let sources = sources.filter(|id| wanted.source.contains(id));
+                let authors = authors.filter(|id| wanted.authors.contains(id));
+                sources
+                    .map(|id| (Kind::Source, id))
+                    .chain(authors.map(|id| (Kind::Author, id)))
+                    .collect()
+            }
             Part::Code => Vec::new(),
         };
         search(&note, &name, finds, &mut found);
@@ -325,7 +356,7 @@ fn about_sources(file: &str, note: &str) -> Option<(Vec<String>, SourceNote)> {
             (key, value) = (k.trim_end(), v);
         }
         match key {
-            "source" => ids.extend(linked_sources(value)),
+            "source" => ids.extend(linked(value, LINK_PREFIX)),
             "pos" if pos.is_none() => {
                 let value = value.trim().trim_matches(['"', '\'']);
                 pos = Some(value.to_string()).filter(|v| !v.is_empty());
@@ -480,12 +511,12 @@ fn fence(text: &str) -> Option<(char, usize, &str)> {
     Some((mark, length, info.split_whitespace().next().unwrap_or("")))
 }
 
-/// The sources a line links to, each once, other than in inline code.
-fn linked_sources(line: &str) -> Vec<String> {
+/// The IDs a line links to with this prefix, each once, other than in inline code.
+fn linked(line: &str, prefix: &str) -> Vec<String> {
     let line = without_code(line).to_ascii_lowercase();
     let mut out: Vec<String> = Vec::new();
-    for (at, _) in line.match_indices(LINK_PREFIX) {
-        let rest = &line[at + LINK_PREFIX.len()..];
+    for (at, _) in line.match_indices(prefix) {
+        let rest = &line[at + prefix.len()..];
         let end = rest.find(|c: char| !(c.is_alphanumeric() || c == '-'));
         let id = &rest[..end.unwrap_or(rest.len())];
         if is_source_id(id) && !out.iter().any(|o| o == id) {

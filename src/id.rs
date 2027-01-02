@@ -21,6 +21,9 @@ const HAND_NAMESPACE: Uuid = Uuid::from_u128(0x6f1f5f0b_2c5e_4a53_9a0e_7d0c4b1e9
 /// Namespace for the IDs of sources. Never change it.
 const SOURCE_NAMESPACE: Uuid = Uuid::from_u128(0x3d0c5b6e_9a41_4f7d_8c12_5e7f20b6a913);
 
+/// Namespace for the IDs of authors. Never change it.
+const AUTHOR_NAMESPACE: Uuid = Uuid::from_u128(0x5a8e1d27_46b0_4c39_b7f4_1c93d2e8a06b);
+
 const SEP: char = '\u{1F}';
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -105,6 +108,12 @@ pub fn hand_id(source: &str, text: &str) -> String {
 pub fn source_id(file_name: &str, attempt: u32) -> String {
     let name = ["v1", file_name, &attempt.to_string()].join(&SEP.to_string());
     Uuid::new_v5(&SOURCE_NAMESPACE, name.as_bytes()).to_string()
+}
+
+/// The ID of an author, from the name it was first seen with, as [`source_id`].
+pub fn author_id(name_key: &str, attempt: u32) -> String {
+    let name = ["v1", name_key, &attempt.to_string()].join(&SEP.to_string());
+    Uuid::new_v5(&AUTHOR_NAMESPACE, name.as_bytes()).to_string()
 }
 
 fn encode(u: Uuid) -> String {

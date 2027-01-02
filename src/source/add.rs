@@ -39,8 +39,10 @@ pub fn add(input: &str, stores: Stores, today: Date, dry_run: bool) -> Result<Ve
                     }
                     [] if anyway || found.alike.is_empty() => {
                         let added = archive.add_book(book, &name_key(&wanted));
-                        let b = &added.data.book;
+                        let b = added.data.book.clone();
                         change.is("added", &b.id, &b.title, None);
+                        let created = wanted.created.as_ref();
+                        archive.authors.add_missing(&b.authors, &b.id, created);
                         known.push(Source {
                             id: Some(b.id.clone()),
                             ..wanted

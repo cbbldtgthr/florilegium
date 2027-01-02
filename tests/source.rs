@@ -118,7 +118,7 @@ impl World {
     }
 
     fn linked(&self, id: &str) -> Vec<String> {
-        let r = references(id, &self.path("notes"), &self.path("archive"), None).unwrap();
+        let r = references(id, &self.path("notes"), &self.path("archive"), None, false).unwrap();
         r.references.into_iter().map(|r| r.id).collect()
     }
 

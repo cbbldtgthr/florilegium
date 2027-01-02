@@ -45,7 +45,7 @@ pub fn remove(id: &str, dir: &Path, notes: &Path, dry_run: bool) -> Result<Remov
             "{title} is connected to calibre, so it isn't in the inbox; it stays"
         ));
     }
-    done.references = references(&own_id, notes, dir, None)?.references;
+    done.references = references(&own_id, notes, dir, None, false)?.references;
     done.id = Some(own_id);
     done.title = Some(title);
     if !done.references.is_empty() {

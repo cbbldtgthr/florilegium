@@ -7,6 +7,7 @@ use std::path::Path;
 use serde_json::Value;
 
 use crate::archive::{Archive, EntryType};
+use crate::author::{AUTHORS_FILE, Author};
 use crate::calibre::WRITABLE_FORMAT;
 use crate::id::key_v1;
 use crate::norm::norm_v1;
@@ -201,6 +202,39 @@ pub fn check(dir: &Path) -> Vec<Issue> {
                     );
                 }
             }
+        }
+    }
+
+    let authors = &archive.authors;
+    if !authors.is_canonical_on_disk() {
+        let message = "not in canonical form; the next change will rewrite it";
+        issue(AUTHORS_FILE, None, message.into());
+    }
+    for (i, a) in authors.all.iter().enumerate() {
+        let name = &a.name;
+        for id in a.ids() {
+            if !is_source_id(id) {
+                issue(
+                    AUTHORS_FILE,
+                    None,
+                    format!("{name}: the ID {id:?} is not a UUID"),
+                );
+            }
+            if authors.all[i + 1..].iter().any(|b| b.goes_by(id)) {
+                issue(AUTHORS_FILE, None, format!("{id} leads to several authors"));
+            }
+        }
+        // With `sources`, each says where the name means them.
+        let shares = |b: &&Author| b.sources.is_empty() && b.names().any(|n| a.is_called(n));
+        if a.sources.is_empty()
+            && let Some(b) = authors.all[i + 1..].iter().find(shares)
+        {
+            let ids = format!("{} and {}", a.id, b.id);
+            issue(
+                AUTHORS_FILE,
+                None,
+                format!("{name:?} is the name of two authors, {ids}"),
+            );
         }
     }
 

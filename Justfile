@@ -138,7 +138,22 @@ short-title id *args:
 find-source *query:
     ./just_scripts/find_source.sh "$@"
 
-# Find the notes that refer to a source or a highlight, by ID (notes: $FLOR_NOTES); add `--json`
+# List every author with a record, one kind (`--kind channel`), or look up IDs; add `--json` for other tools
+[positional-arguments]
+authors *args:
+    cargo run --quiet -- authors "$@"
+
+# Keep a record of each author: `collect` them from the sources, `add`, `edit`, `join` or `remove` (see `just author --help`)
+[positional-arguments]
+author *args:
+    cargo run --quiet -- author "$@"
+
+# Fuzzy-find an author with fzf; prints and copies a Markdown link to them
+[positional-arguments]
+find-author *query:
+    ./just_scripts/find_author.sh "$@"
+
+# Find the notes that refer to a source, an author (`--sources`: also to what they made) or a highlight, by ID (notes: $FLOR_NOTES); add `--json`
 [positional-arguments]
 references id *args:
     cargo run --quiet -- references "$@"

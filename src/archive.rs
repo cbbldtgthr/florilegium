@@ -14,6 +14,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use uuid::Uuid;
 
+use crate::author::{AUTHORS_FILE, Authors};
+
 use crate::source_text::FoundIn;
 
 pub const SCHEMA_VERSION: u32 = 2;
@@ -289,12 +291,16 @@ impl BookFile {
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut canonical = self.clone();
         canonical.canonicalize();
-        let value =
-            sort_keys(serde_json::to_value(&canonical).expect("archive types always serialise"));
-        let mut out = serde_json::to_string_pretty(&value).expect("values always serialise");
-        out.push('\n');
-        out.into_bytes()
+        canonical_json(&canonical)
     }
+}
+
+/// Pretty JSON with sorted keys, the same bytes for the same data.
+pub(crate) fn canonical_json(data: &impl Serialize) -> Vec<u8> {
+    let value = sort_keys(serde_json::to_value(data).expect("archive types always serialise"));
+    let mut out = serde_json::to_string_pretty(&value).expect("values always serialise");
+    out.push('\n');
+    out.into_bytes()
 }
 
 fn sort_dedup(v: &mut Vec<String>) {
@@ -341,6 +347,7 @@ impl LoadedBook {
 pub struct Archive {
     pub dir: PathBuf,
     pub books: Vec<LoadedBook>,
+    pub authors: Authors,
     /// Files of books removed since loading, deleted on save.
     removed: Vec<String>,
 }
@@ -364,7 +371,8 @@ impl Archive {
         for entry in entries {
             let entry = entry.map_err(|e| format!("cannot read archive {}: {e}", dir.display()))?;
             let name = entry.file_name().to_string_lossy().into_owned();
-            if name.ends_with(".json") && name != OVERRIDES_FILE && entry.path().is_file() {
+            let other = [OVERRIDES_FILE, AUTHORS_FILE].contains(&name.as_str());
+            if name.ends_with(".json") && !other && entry.path().is_file() {
                 names.push(name);
             }
         }
@@ -397,6 +405,7 @@ impl Archive {
         let mut archive = Archive {
             dir: dir.to_path_buf(),
             books,
+            authors: Authors::load(dir)?,
             removed: Vec::new(),
         };
         // Files from before sources had an ID of their own. The ID depends only
@@ -471,7 +480,7 @@ impl Archive {
             .expect("a full uuid never collides")
     }
 
-    /// Write every new or changed book file; leave the rest untouched.
+    /// Write every new or changed file; leave the rest untouched.
     pub fn save(&mut self, dry_run: bool) -> Result<SaveReport, String> {
         let mut report = SaveReport::default();
         for b in &mut self.books {
@@ -488,6 +497,9 @@ impl Archive {
                 write_atomically(&self.dir.join(&b.file_name), &bytes)?;
                 b.on_disk = Some(bytes);
             }
+        }
+        if self.authors.save(&self.dir, dry_run)? {
+            report.updated.push(AUTHORS_FILE.to_string());
         }
         for name in &self.removed {
             report.removed.push(name.clone());
@@ -528,7 +540,7 @@ fn migrate_v1(raw: &mut Value) {
     }
 }
 
-fn write_atomically(path: &Path, bytes: &[u8]) -> Result<(), String> {
+pub(crate) fn write_atomically(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let tmp = path.with_extension("json.tmp");
     fs::write(&tmp, bytes).map_err(|e| format!("cannot write {}: {e}", tmp.display()))?;
     fs::rename(&tmp, path).map_err(|e| format!("cannot replace {}: {e}", path.display()))
